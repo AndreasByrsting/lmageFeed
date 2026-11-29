@@ -2,6 +2,8 @@
 
 单用户的图片 / 视频流浏览应用：移动端上下滑动（TikTok 式），点按浮起为玻璃卡片可双指缩放；桌面端带可收起的缩略图栏。后端 Go + SQLite，前端 React + Vite，最终打包为单个 Docker 镜像。
 
+[GitHub](https://github.com/AndreasByrsting/lmageFeed) · [Docker Hub](https://hub.docker.com/repository/docker/andreasgyh/imagefeed)
+
 ## 功能
 
 - **异步索引**：启动后后台扫描 `/media`，扫描期间前台即可浏览已扫完的内容（`GET /api/feed` 只返回 `indexed_at IS NOT NULL AND deleted = 0`）。增量比对 `mtime + size`，磁盘上消失的记录标记 `deleted = 1`。
@@ -23,7 +25,7 @@ docker run -d --name imagefeed \
   -v /host/photos:/media:ro \
   -v /host/data:/data \
   -e ADMIN_PASSWORD='换成你的密码' \
-  andreasgyh/lmagefeed:latest
+  andreasgyh/imagefeed:latest
 ```
 
 本地自己构建：
@@ -40,11 +42,13 @@ docker run -d --name imagefeed \
 
 打开 `http://localhost:8080`。
 
-或者用 compose：
+或者用 compose（直接用已发布的镜像）：
 
 ```bash
-MEDIA_HOST_PATH=/host/photos ADMIN_PASSWORD=xxxx docker compose up -d --build
+MEDIA_HOST_PATH=/host/photos ADMIN_PASSWORD=xxxx docker compose up -d
 ```
+
+想本地从源码构建，加 `--build` 即可：`docker compose up -d --build`。
 
 需要视频首帧缩略图时：`docker build --build-arg WITH_FFMPEG=1 -t imagefeed .`
 
@@ -52,8 +56,8 @@ MEDIA_HOST_PATH=/host/photos ADMIN_PASSWORD=xxxx docker compose up -d --build
 
 `.github/workflows/release.yml` 在 **push 到 `main`** 或推送 `v*` 标签时触发，多架构构建并推送到 Docker Hub：
 
-- 镜像：`${DOCKER_USERNAME}/lmagefeed`（Docker Hub：<https://hub.docker.com/repository/docker/andreasgyh/lmagefeed>）
-- 标签：`latest`（push 时）、`sha-<short>`、`v1.2.3` / `1.2` / `1`（打 tag 时）
+- 镜像：`${DOCKER_USERNAME}/imagefeed`（Docker Hub：<https://hub.docker.com/repository/docker/andreasgyh/imagefeed>）
+- 标签：`latest`（每次 push `main`）、`sha-<short>`、`v1.2.3` / `1.2` / `1`（打 tag 时）
 - 平台：`linux/amd64, linux/arm64`（QEMU + Buildx，GHA 层缓存）
 
 仓库 Secrets 需要：

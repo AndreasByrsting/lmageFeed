@@ -5,7 +5,7 @@ services:
       args:
         # 设为 "1" 可安装 ffmpeg，为视频生成真实首帧缩略图
         WITH_FFMPEG: "0"
-    image: andreasgyh/lmagefeed:latest
+    image: andreasgyh/imagefeed:latest
     container_name: imagefeed
     ports:
       - "8080:8080"
