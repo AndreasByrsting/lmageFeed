@@ -23,7 +23,7 @@ docker run -d --name imagefeed \
   -v /host/photos:/media:ro \
   -v /host/data:/data \
   -e ADMIN_PASSWORD='换成你的密码' \
-  <dockerhub-user>/imagefeed:latest
+  andreasgyh/lmagefeed:latest
 ```
 
 本地自己构建：
@@ -52,7 +52,7 @@ MEDIA_HOST_PATH=/host/photos ADMIN_PASSWORD=xxxx docker compose up -d --build
 
 `.github/workflows/release.yml` 在 **push 到 `main`** 或推送 `v*` 标签时触发，多架构构建并推送到 Docker Hub：
 
-- 镜像：`${DOCKER_USERNAME}/imagefeed`
+- 镜像：`${DOCKER_USERNAME}/lmagefeed`（Docker Hub：<https://hub.docker.com/repository/docker/andreasgyh/lmagefeed>）
 - 标签：`latest`（push 时）、`sha-<short>`、`v1.2.3` / `1.2` / `1`（打 tag 时）
 - 平台：`linux/amd64, linux/arm64`（QEMU + Buildx，GHA 层缓存）
 

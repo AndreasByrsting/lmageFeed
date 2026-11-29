@@ -25,7 +25,7 @@ jobs:
         id: meta
         uses: docker/metadata-action@v5
         with:
-          images: ${{ secrets.DOCKER_USERNAME }}/imagefeed
+          images: ${{ secrets.DOCKER_USERNAME }}/lmagefeed
           tags: |
             type=semver,pattern={{version}}
             type=semver,pattern={{major}}.{{minor}}
