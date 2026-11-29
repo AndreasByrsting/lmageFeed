@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { AnimatePresence } from 'framer-motion'
-import { api } from './api'
+import { api, isFavScope, mediaURL } from './api'
 import type { Folder, IndexStatus, MediaItem } from './api'
 import { useTheme } from './theme'
 import { useFeed } from './useFeed'
@@ -26,6 +26,7 @@ export default function App() {
   const [version, setVersion] = useState(0)
 
   const [folders, setFolders] = useState<Folder[]>([])
+  const [favCount, setFavCount] = useState(0)
   const [indexStatus, setIndexStatus] = useState<IndexStatus | null>(null)
   const [activeIndex, setActiveIndex] = useState(0)
   const [focusId, setFocusId] = useState<number | null>(null)
@@ -50,6 +51,7 @@ export default function App() {
     try {
       const res = await api.folders()
       setFolders(res.folders)
+      setFavCount(res.favorites)
     } catch {
       /* transient */
     }
@@ -101,12 +103,33 @@ export default function App() {
     prevState.current = state
   }, [indexStatus?.state])
 
-  const focusIndex = focusId != null ? feed.items.findIndex((i) => i.id === focusId) : -1
-  const focusItem = focusIndex >= 0 ? feed.items[focusIndex] : null
+  const items = isFavScope(scope)
+    ? feed.items.filter((i) => favorites[i.id] ?? i.fav)
+    : feed.items
+
+  const focusIndex = focusId != null ? items.findIndex((i) => i.id === focusId) : -1
+  const focusItem = focusIndex >= 0 ? items[focusIndex] : null
 
   useEffect(() => {
     if (focusId != null && focusIndex < 0) setFocusId(null)
   }, [focusId, focusIndex])
+
+  // Decode the neighbours' originals in the background: opening a card then
+  // presents a ready bitmap instead of waiting on a multi-megabyte fetch.
+  useEffect(() => {
+    const around = items.slice(Math.max(0, activeIndex - 1), activeIndex + 2)
+    const warm: HTMLImageElement[] = []
+    for (const it of around) {
+      if (it.type !== 'image') continue
+      const img = new Image()
+      img.decoding = 'async'
+      img.src = mediaURL(it.id)
+      warm.push(img)
+    }
+    return () => {
+      for (const img of warm) img.src = ''
+    }
+  }, [items, activeIndex])
 
   const isFavorite = (item: MediaItem) => favorites[item.id] ?? item.fav
 
@@ -115,6 +138,7 @@ export default function App() {
     setFavorites((f) => ({ ...f, [item.id]: next }))
     try {
       await api.favorite(item.id, next)
+      setFavCount((n) => Math.max(0, n + (next ? 1 : -1)))
     } catch {
       setFavorites((f) => ({ ...f, [item.id]: !next }))
       notify('收藏没有保存成功')
@@ -201,7 +225,11 @@ export default function App() {
   }
 
   const preload = indexStatus?.preload ?? DEFAULT_PRELOAD
-  const scopeLabel = scope ? scope.split('/').slice(-1)[0] : '全部影像'
+  const scopeLabel = isFavScope(scope)
+    ? '我的收藏'
+    : scope
+      ? scope.split('/').slice(-1)[0]
+      : '全部影像'
   const progress = feed.items.length ? ((activeIndex + 1) / feed.items.length) * 100 : 0
   const indexingText = indexStatus
     ? `正在建立索引 ${indexStatus.scanned}${indexStatus.total ? ` / ${indexStatus.total}` : ''}`
@@ -210,7 +238,7 @@ export default function App() {
   return (
     <div className={`app${collapsed ? ' sidebar-collapsed' : ''}`}>
       <Sidebar
-        items={feed.items}
+        items={items}
         activeIndex={activeIndex}
         total={feed.total}
         onJump={(index) => {
@@ -251,7 +279,7 @@ export default function App() {
         )}
 
         <Feed
-          items={feed.items}
+          items={items}
           activeIndex={activeIndex}
           preload={preload}
           focusId={focusId}
@@ -283,10 +311,8 @@ export default function App() {
             key="focus"
             item={focusItem}
             index={focusIndex}
-            total={feed.items.length}
-            favorite={isFavorite(focusItem)}
+            total={items.length}
             onClose={() => setFocusId(null)}
-            onFavorite={() => void toggleFavorite(focusItem)}
           />
         )}
       </AnimatePresence>
@@ -296,8 +322,9 @@ export default function App() {
           <FolderSheet
             key="sheet"
             folders={folders}
+            favCount={favCount}
             scope={scope}
-            total={feed.total}
+            total={indexStatus?.media ?? feed.total}
             onSelect={requestScope}
             onClose={() => setSheetOpen(false)}
           />

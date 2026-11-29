@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { ApiError, api } from './api'
+import { ApiError, api, isFavScope } from './api'
 import type { MediaItem } from './api'
 
 interface Options {
@@ -33,8 +33,8 @@ export function useFeed({ scope, order, seed, sessionStart, version, onLocked }:
       setLoading(true)
       try {
         const res = await api.feed({
-          scope: scope ? 'folder' : 'all',
-          folder: scope,
+          scope: isFavScope(scope) ? 'fav' : scope ? 'folder' : 'all',
+          folder: isFavScope(scope) ? '' : scope,
           order,
           seed,
           sessionStart,

@@ -7,11 +7,11 @@
 ## 功能
 
 - **异步索引**：启动后后台扫描 `/media`，扫描期间前台即可浏览已扫完的内容（`GET /api/feed` 只返回 `indexed_at IS NOT NULL AND deleted = 0`）。增量比对 `mtime + size`，磁盘上消失的记录标记 `deleted = 1`。
-- **三态浏览**：Feed（翻页）→ Focus（浮起玻璃卡片）→ Zoom（`scale > 1`）。Focus 态锁定翻页，退出时销毁覆盖层，手势上下文彻底隔离。
+- **三态浏览**：Feed（翻页）→ Focus（浮起玻璃卡片）→ Zoom（`scale > 1`）。双指缩放作用于**整张卡片**（边框、圆角、投影一起放大），Focus 态锁定翻页，退出时销毁覆盖层，手势上下文彻底隔离。
 - **排序与范围**：按文件名 / 会话内稳定随机；全局 / 当前文件夹（含子目录）。随机排序用整数 LCG 散列 `((id * 1103515245 + seed) & 0x7FFFFFFF)`，分页不重复；`indexed_at < session_start` 保证索引期间新增内容不插队。
 - **路径权限**：`path_rule` 树，支持可见性、路径密码、继承；命中密码路径时 `POST /api/unlock` 校验后写 SQLite session（HttpOnly Cookie）。
-- **收藏**：全局单用户收藏。
-- **管理后台**：默认密码警告、索引进度、重新扫描、路径规则编辑（可见 / 密码 / 继承）。
+- **收藏**：全局单用户收藏。浏览范围面板顶部固定「我的收藏」，直接列出收藏内容（不再按子路径分组）；在里面取消收藏，卡片立即消失。
+- **管理后台**：默认密码警告、索引进度、重新扫描、路径规则编辑（可见 / 密码 / 继承）；路径树可逐级折叠，深层目录不再一次性铺满屏幕。
 - **日间 / 夜间配色**：默认跟随浏览器时间（06:00–18:00 日间，其余夜间），点击右上角按钮可循环切换「自动 → 日间 → 夜间 → 自动」，选择存在 localStorage。
 - **缩略图**：`/data/thumbs` 缓存，480px JPEG，低优先级 worker 生成；缩略图未就绪时前端自动重试或回退原图。安装 ffmpeg 后可为视频生成真实首帧。
 
@@ -95,7 +95,7 @@ web/                    React + Vite + TypeScript 前端
 
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
-| GET | `/api/feed?scope=&folder=&order=&seed=&cursor=&limit=&session_start=` | 浏览列表（权限过滤 + 范围 + 排序） |
+| GET | `/api/feed?scope=&folder=&order=&seed=&cursor=&limit=&session_start=` | 浏览列表（权限过滤 + 范围 + 排序）；`scope=fav` 只看收藏 |
 | GET | `/api/folders` | 可访问的文件夹树（含封面、锁定标记） |
 | GET | `/api/index-status` | 索引进度（state / total / scanned / media / preload） |
 | GET | `/api/media/:id` | 原图 / 视频，支持 Range |

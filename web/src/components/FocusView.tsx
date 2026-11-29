@@ -3,30 +3,22 @@ import type { CSSProperties } from 'react'
 import { motion } from 'framer-motion'
 import panzoom from '@dermotduffy/panzoom'
 import type { PanzoomObject } from '@dermotduffy/panzoom'
-import { mediaURL } from '../api'
+import { mediaURL, thumbURL } from '../api'
 import type { MediaItem } from '../api'
-import { Heart, X } from '../icons'
+import { X } from '../icons'
 import { prettyName } from './FeedItem'
 
 interface Props {
   item: MediaItem
   index: number
   total: number
-  favorite: boolean
   onClose: () => void
-  onFavorite: () => void
 }
 
-export function FocusView({
-  item,
-  index,
-  total,
-  favorite,
-  onClose,
-  onFavorite,
-}: Props) {
+export function FocusView({ item, index, total, onClose }: Props) {
   const [zoomed, setZoomed] = useState(false)
-  const mediaRef = useRef<HTMLDivElement | null>(null)
+  const [loaded, setLoaded] = useState(false)
+  const cardRef = useRef<HTMLDivElement | null>(null)
   const pzRef = useRef<PanzoomObject | null>(null)
   const zoomedRef = useRef(false)
   const movedRef = useRef(false)
@@ -34,11 +26,12 @@ export function FocusView({
   const ar = item.w > 0 && item.h > 0 ? item.w / item.h : 0.75
   const isVideo = item.type === 'video'
   const style = { '--ar': ar } as CSSProperties
+  const src = mediaURL(item.id)
 
-  // panzoom is bound only while the focus overlay is mounted
+  // Zooming scales the whole card (frame, radius, shadow), not the media inside it.
   useEffect(() => {
     if (isVideo) return
-    const el = mediaRef.current
+    const el = cardRef.current
     if (!el) return
     const pz = panzoom(el, {
       minZoom: 1,
@@ -74,6 +67,26 @@ export function FocusView({
     }
   }, [item.id, isVideo])
 
+  // Warm the full-size media before the overlay is even opened, so the
+  // shared-element transition lands on a decoded frame instead of a blank card.
+  useEffect(() => {
+    setLoaded(false)
+    if (isVideo) return
+    let alive = true
+    const img = new Image()
+    img.decoding = 'async'
+    img.onload = () => {
+      if (alive) {
+        void img.decode().catch(() => undefined).then(() => alive && setLoaded(true))
+      }
+    }
+    img.src = src
+    if (img.complete) setLoaded(true)
+    return () => {
+      alive = false
+    }
+  }, [src, isVideo])
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose()
@@ -94,57 +107,57 @@ export function FocusView({
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
       exit={{ opacity: 0 }}
-      transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
+      transition={{ duration: 0.14, ease: [0.22, 1, 0.36, 1] }}
     >
       <div className="focus-mask" onClick={onClose} />
 
       <motion.div
         layoutId={`media-${item.id}`}
-        className={`focus-card${zoomed ? ' is-zoomed' : ''}`}
+        className="focus-shell"
         style={style as any}
-        transition={{ type: 'spring', stiffness: 360, damping: 36, mass: 0.85 }}
-        onClick={handleClick}
-        onPointerDown={(e) => {
-          startRef.current = { x: e.clientX, y: e.clientY }
-          movedRef.current = false
-        }}
-        onPointerMove={(e) => {
-          if (Math.hypot(e.clientX - startRef.current.x, e.clientY - startRef.current.y) > 8) {
-            movedRef.current = true
-          }
-        }}
+        transition={{ type: 'spring', stiffness: 480, damping: 40, mass: 0.7 }}
       >
-        <div className="focus-media" ref={mediaRef}>
-          {isVideo ? (
-            <video
-              src={mediaURL(item.id)}
-              controls
-              autoPlay
-              playsInline
-              muted
-              loop
-              onClick={(e) => e.stopPropagation()}
-            />
-          ) : (
-            <img src={mediaURL(item.id)} alt={item.name} draggable={false} />
-          )}
-        </div>
-        {!isVideo && <div className="focus-zoom-hint">双指缩放</div>}
-
-        <motion.button
-          className={`fav-big${favorite ? ' is-on' : ''}`}
-          aria-label={favorite ? '取消收藏' : '收藏'}
-          onClick={(e) => {
-            e.stopPropagation()
-            onFavorite()
+        <div
+          className={`focus-card${zoomed ? ' is-zoomed' : ''}${loaded ? ' is-loaded' : ''}`}
+          ref={cardRef}
+          onClick={handleClick}
+          onPointerDown={(e) => {
+            startRef.current = { x: e.clientX, y: e.clientY }
+            movedRef.current = false
           }}
-          onPointerDown={(e) => e.stopPropagation()}
-          whileTap={{ scale: 0.86 }}
-          animate={favorite ? { scale: [1, 1.16, 1] } : { scale: 1 }}
-          transition={{ duration: 0.34, ease: [0.22, 1, 0.36, 1] }}
+          onPointerMove={(e) => {
+            if (Math.hypot(e.clientX - startRef.current.x, e.clientY - startRef.current.y) > 8) {
+              movedRef.current = true
+            }
+          }}
         >
-          <Heart filled={favorite} size={21} />
-        </motion.button>
+          {!isVideo && !loaded && (
+            <img className="focus-placeholder" src={thumbURL(item.id, item.mtime)} alt="" aria-hidden="true" />
+          )}
+
+          <div className="focus-media">
+            {isVideo ? (
+              <video
+                src={src}
+                controls
+                autoPlay
+                playsInline
+                muted
+                loop
+                onClick={(e) => e.stopPropagation()}
+              />
+            ) : (
+              <img
+                src={src}
+                alt={item.name}
+                draggable={false}
+                decoding="async"
+                onLoad={() => setLoaded(true)}
+              />
+            )}
+          </div>
+          {!isVideo && <div className="focus-zoom-hint">双指缩放</div>}
+        </div>
       </motion.div>
 
       <div className="focus-chrome">
@@ -168,7 +181,6 @@ export function FocusView({
           </div>
         </div>
       </div>
-
     </motion.div>
   )
 }

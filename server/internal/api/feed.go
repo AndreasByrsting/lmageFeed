@@ -37,10 +37,14 @@ func toItem(m store.Media) feedItem {
 func (s *Server) handleFeed(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	scope := q.Get("scope")
-	if scope != "folder" {
+	if scope != "folder" && scope != "fav" {
 		scope = "all"
 	}
-	folder := libPath(q.Get("folder"))
+	favOnly := scope == "fav"
+	folder := ""
+	if !favOnly {
+		folder = libPath(q.Get("folder"))
+	}
 	order := q.Get("order")
 	if order != "random" {
 		order = "name"
@@ -99,9 +103,9 @@ func (s *Server) handleFeed(w http.ResponseWriter, r *http.Request) {
 		var batch []store.Media
 		var err error
 		if order == "random" {
-			batch, err = s.st.FeedBatchRandom(folder, sessionStart, seed, afterRank, afterID, batchSize)
+			batch, err = s.st.FeedBatchRandom(folder, sessionStart, seed, afterRank, afterID, favOnly, batchSize)
 		} else {
-			batch, err = s.st.FeedBatchName(folder, sessionStart, afterPath, batchSize)
+			batch, err = s.st.FeedBatchName(folder, sessionStart, afterPath, favOnly, batchSize)
 		}
 		if err != nil {
 			writeError(w, 500, "query", err.Error())
@@ -147,13 +151,17 @@ func (s *Server) handleFeed(w http.ResponseWriter, r *http.Request) {
 
 	status := s.ix.Status()
 	stats, _ := s.st.Stats()
+	total := stats.Media
+	if favOnly {
+		total = stats.Favorites
+	}
 	writeJSON(w, 200, map[string]any{
 		"items":      items,
 		"nextCursor": nextCursor,
 		"hasMore":    len(items) == limit,
 		"indexing":   status.State == "scanning" || stats.Media == 0,
 		"indexState": status.State,
-		"total":      stats.Media,
+		"total":      total,
 		"scope":      scope,
 		"folder":     folder,
 		"order":      order,
@@ -229,7 +237,8 @@ func (s *Server) handleFolders(w http.ResponseWriter, r *http.Request) {
 		}
 		out = append(out, node)
 	}
-	writeJSON(w, 200, map[string]any{"folders": out})
+	stats, _ := s.st.Stats()
+	writeJSON(w, 200, map[string]any{"folders": out, "favorites": stats.Favorites})
 }
 
 // folderCovers maps a folder to a representative media id for previews.

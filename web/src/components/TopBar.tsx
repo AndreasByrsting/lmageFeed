@@ -22,7 +22,7 @@ export function TopBar({ mode, onTheme, onAdmin, count }: Props) {
       <div className="brand">
         <h1>Image Feed</h1>
         <span className="dot" />
-        <span className="sub">{count ? `${count} 帧` : '影像流'}</span>
+        <span className="sub">{count ? `${count} 张` : '影像流'}</span>
       </div>
       <div className="topbar-actions">
         <button className="icon-btn" onClick={onTheme} title={title[mode]} aria-label={title[mode]}>

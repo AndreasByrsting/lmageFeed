@@ -96,7 +96,7 @@ function FeedItemBase({
       </motion.div>
 
       {active && (
-        <div className="feed-caption">
+        <div className={`feed-caption${hidden ? ' is-hidden' : ''}`}>
           <div className="cap-main">
             <div className="cap-folder">{item.folder || '根目录'}</div>
             <div className="cap-name">{prettyName(item.name)}</div>

@@ -1,3 +1,10 @@
+export type ScopeKind = 'all' | 'folder' | 'fav'
+
+/** Sentinel scope meaning "only favourites"; never a real folder path. */
+export const FAV_SCOPE = '__fav__'
+
+export const isFavScope = (scope: string) => scope === FAV_SCOPE
+
 export type MediaKind = 'image' | 'video'
 
 export interface MediaItem {
@@ -105,7 +112,7 @@ async function request<T>(url: string, init?: RequestInit): Promise<T> {
 }
 
 export interface FeedParams {
-  scope: 'all' | 'folder'
+  scope: ScopeKind
   folder: string
   order: 'name' | 'random'
   seed: number
@@ -128,7 +135,7 @@ export const api = {
     return request<FeedResponse>(`/api/feed?${q.toString()}`)
   },
   folders() {
-    return request<{ folders: Folder[] }>('/api/folders')
+    return request<{ folders: Folder[]; favorites: number }>('/api/folders')
   },
   indexStatus() {
     return request<IndexStatus>('/api/index-status')

@@ -62,7 +62,7 @@ export function Sidebar({ items, activeIndex, total, onJump, onCollapse }: Props
       </div>
       <div className="sidebar-foot">
         <span>已载入 {items.length}</span>
-        <span>{total ? `${total} 帧` : '—'}</span>
+        <span>{total ? `共 ${total} 张` : '—'}</span>
       </div>
     </aside>
   )

@@ -32,6 +32,9 @@ func scanMedia(rows interface{ Scan(...any) error }) (Media, error) {
 	return m, err
 }
 
+// favClause restricts a feed batch to media that is currently favorited.
+const favClause = ` AND EXISTS(SELECT 1 FROM favorite f WHERE f.media_id = m.id)`
+
 func scopeClause(scopeFolder string) (string, []any) {
 	scopeFolder = strings.Trim(scopeFolder, "/")
 	if scopeFolder == "" {
@@ -42,8 +45,11 @@ func scopeClause(scopeFolder string) (string, []any) {
 
 // FeedBatchName returns a batch ordered by rel_path, starting strictly after afterPath.
 // beforeIndexed pins the session snapshot so freshly indexed files never jump the queue.
-func (s *Store) FeedBatchName(scopeFolder string, beforeIndexed int64, afterPath string, limit int) ([]Media, error) {
+func (s *Store) FeedBatchName(scopeFolder string, beforeIndexed int64, afterPath string, favOnly bool, limit int) ([]Media, error) {
 	clause, args := scopeClause(scopeFolder)
+	if favOnly {
+		clause += favClause
+	}
 	q := `SELECT ` + mediaCols + ` FROM media m
 	      WHERE m.deleted = 0 AND m.indexed_at IS NOT NULL AND m.indexed_at > 0 AND m.indexed_at < ?` + clause
 	all := []any{beforeIndexed}
@@ -76,8 +82,11 @@ func RandomRank(id, seed int64) int64 {
 	return (id*1103515245 + seed) & 0x7FFFFFFF
 }
 
-func (s *Store) FeedBatchRandom(scopeFolder string, beforeIndexed, seed, afterRank, afterID int64, limit int) ([]Media, error) {
+func (s *Store) FeedBatchRandom(scopeFolder string, beforeIndexed, seed, afterRank, afterID int64, favOnly bool, limit int) ([]Media, error) {
 	clause, args := scopeClause(scopeFolder)
+	if favOnly {
+		clause += favClause
+	}
 	rank := `((m.id * 1103515245 + ?) & 0x7FFFFFFF)`
 	q := `SELECT ` + mediaCols + ` FROM media m
 	      WHERE m.deleted = 0 AND m.indexed_at IS NOT NULL AND m.indexed_at > 0 AND m.indexed_at < ?` + clause

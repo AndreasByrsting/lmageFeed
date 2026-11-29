@@ -1,8 +1,8 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { CSSProperties } from 'react'
 import { ApiError, api } from '../api'
 import type { AdminFolder, AdminStatus } from '../api'
-import { ArrowLeft, Check, EyeOff, FolderIcon, Key, Refresh, Spinner } from '../icons'
+import { ArrowLeft, Check, ChevronDown, EyeOff, FolderIcon, Key, Refresh, Spinner } from '../icons'
 
 interface Props {
   onExit: () => void
@@ -33,6 +33,9 @@ export function Admin({ onExit, onRulesChanged, notify }: Props) {
   const [editing, setEditing] = useState<string | null>(null)
   const [draft, setDraft] = useState('')
   const [saving, setSaving] = useState<string | null>(null)
+  // paths collapsed in the permission tree; everything below top level starts folded
+  const [folded, setFolded] = useState<Set<string>>(new Set())
+  const [foldSeeded, setFoldSeeded] = useState(false)
 
   const load = useCallback(async () => {
     try {
@@ -55,6 +58,45 @@ export function Admin({ onExit, onRulesChanged, notify }: Props) {
   useEffect(() => {
     void load()
   }, [load])
+
+  useEffect(() => {
+    if (foldSeeded || !folders.length) return
+    setFolded(new Set(folders.filter((f) => f.depth > 0).map((f) => f.path)))
+    setFoldSeeded(true)
+  }, [folders, foldSeeded])
+
+  const tree = useMemo(() => {
+    const parentOf = (p: string) => {
+      const i = p.lastIndexOf('/')
+      return i < 0 ? '' : p.slice(0, i)
+    }
+    const kids = new Set<string>()
+    for (const f of folders) {
+      const parent = parentOf(f.path)
+      if (parent) kids.add(parent)
+    }
+    const hidden = new Set<string>()
+    for (const f of folders) {
+      let p = parentOf(f.path)
+      while (p) {
+        if (folded.has(p)) {
+          hidden.add(f.path)
+          break
+        }
+        p = parentOf(p)
+      }
+    }
+    return { kids, hidden }
+  }, [folders, folded])
+
+  const toggleFold = (path: string) =>
+    setFolded((prev) => {
+      const next = new Set(prev)
+      if (next.has(path)) next.delete(path)
+      else next.add(path)
+      return next
+    })
+
 
   useEffect(() => {
     if (status?.index.state !== 'scanning') return
@@ -258,9 +300,21 @@ export function Admin({ onExit, onRulesChanged, notify }: Props) {
             <div className="admin-empty">还没有索引到目录</div>
           ) : (
             <div className="rule-list">
-              {folders.map((f) => (
+              {folders.filter((f) => !tree.hidden.has(f.path)).map((f) => (
                 <div key={f.path || '/'} className={`rule-row${f.effectiveHidden ? ' is-hidden-rule' : ''}`}>
                   <div className="rule-name">
+                    {tree.kids.has(f.path) ? (
+                      <button
+                        className={`tree-tog${folded.has(f.path) ? ' is-closed' : ''}`}
+                        aria-label={folded.has(f.path) ? '展开子目录' : '收起子目录'}
+                        aria-expanded={!folded.has(f.path)}
+                        onClick={() => toggleFold(f.path)}
+                      >
+                        <ChevronDown size={13} />
+                      </button>
+                    ) : (
+                      <span className="tree-tog is-empty" />
+                    )}
                     <span className="indent" style={{ '--depth': f.depth } as CSSProperties} />
                     {f.effectiveHidden ? <EyeOff size={14} /> : <FolderIcon size={14} />}
                     <span className="nm">{f.name}</span>
