@@ -1,0 +1,19 @@
+services:
+  imagefeed:
+    build:
+      context: .
+      args:
+        # 设为 "1" 可安装 ffmpeg，为视频生成真实首帧缩略图
+        WITH_FFMPEG: "0"
+    image: imagefeed:latest
+    container_name: imagefeed
+    ports:
+      - "8080:8080"
+    environment:
+      ADMIN_PASSWORD: "${ADMIN_PASSWORD:-123456}"
+      PRELOAD_COUNT: "${PRELOAD_COUNT:-3}"
+      TZ: "${TZ:-Asia/Shanghai}"
+    volumes:
+      - "${MEDIA_HOST_PATH:-./media}:/media:ro"
+      - "./data:/data"
+    restart: unless-stopped

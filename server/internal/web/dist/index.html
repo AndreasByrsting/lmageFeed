@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#0b0b0d" />
+    <title>Image Feed</title>
+    <!--
+      这是占位页，不是真实产物。
+      生产镜像在构建阶段会自动执行 npm ci && npm run build，产物覆盖本目录。
+      本地开发：cd web && npm run dev，或 npm run build 后再编译后端。
+    -->
+    <style>
+      body {
+        margin: 0;
+        min-height: 100dvh;
+        display: grid;
+        place-items: center;
+        background: #0b0b0d;
+        color: #e9e6df;
+        font: 15px/1.75 -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      }
+      main {
+        max-width: 32rem;
+        padding: 2rem;
+      }
+      h1 {
+        font-size: 1.15rem;
+        letter-spacing: 0.01em;
+      }
+      code {
+        background: rgba(255, 255, 255, 0.08);
+        padding: 0.15em 0.4em;
+        border-radius: 4px;
+        font-size: 0.9em;
+      }
+      a {
+        color: #dcb277;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>前端尚未构建</h1>
+      <p>
+        当前是 Go embed 的占位页。Docker 镜像在构建阶段会自动执行
+        <code>npm ci &amp;&amp; npm run build</code>，无需手动处理。
+      </p>
+      <p>
+        本地开发：<code>cd web &amp;&amp; npm run dev</code>（<code>/api</code> 已代理到 8080）；
+        或 <code>npm run build</code> 后再编译后端，让产物被 embed 进二进制。
+      </p>
+      <p><a href="https://github.com/AndreasByrsting/lmageFeed">GitHub 仓库</a></p>
+    </main>
+  </body>
+</html>

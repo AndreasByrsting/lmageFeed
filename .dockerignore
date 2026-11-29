@@ -1,0 +1,17 @@
+.git
+.github
+.gitignore
+**/node_modules
+**/__pycache__
+.workbuddy
+.tools
+.shots
+.bin
+.data
+.thumbs
+.testdata*
+media
+server/internal/web/dist
+server/tools
+README.md
+docker-compose.yml

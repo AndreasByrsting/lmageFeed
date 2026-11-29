@@ -1,0 +1,368 @@
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { AnimatePresence } from 'framer-motion'
+import { api } from './api'
+import type { Folder, IndexStatus, MediaItem } from './api'
+import { useTheme } from './theme'
+import { useFeed } from './useFeed'
+import { Admin } from './components/Admin'
+import { Controls, FolderSheet } from './components/Controls'
+import { PasswordDialog } from './components/Dialogs'
+import { Feed } from './components/Feed'
+import { FocusView } from './components/FocusView'
+import { Sidebar } from './components/Sidebar'
+import { TopBar } from './components/TopBar'
+import { Github, Panel, Spinner } from './icons'
+
+const randomSeed = () => Math.floor(Math.random() * 2_000_000_000)
+const DEFAULT_PRELOAD = 3
+
+export default function App() {
+  const { mode, cycle } = useTheme()
+  const [collapsed, setCollapsed] = useState(false)
+  const [scope, setScope] = useState('')
+  const [order, setOrder] = useState<'name' | 'random'>('name')
+  const [seed, setSeed] = useState(randomSeed)
+  const sessionStart = useRef(Math.floor(Date.now() / 1000) + 2)
+  const [version, setVersion] = useState(0)
+
+  const [folders, setFolders] = useState<Folder[]>([])
+  const [indexStatus, setIndexStatus] = useState<IndexStatus | null>(null)
+  const [activeIndex, setActiveIndex] = useState(0)
+  const [focusId, setFocusId] = useState<number | null>(null)
+  const [favorites, setFavorites] = useState<Record<number, boolean>>({})
+  const [scrollTarget, setScrollTarget] = useState<{ index: number; nonce: number } | null>(null)
+
+  const [sheetOpen, setSheetOpen] = useState(false)
+  const [lockedPath, setLockedPath] = useState<string | null>(null)
+  const [pendingScope, setPendingScope] = useState<string | null>(null)
+  const [loginOpen, setLoginOpen] = useState(false)
+  const [adminOpen, setAdminOpen] = useState(false)
+  const [toast, setToast] = useState<string | null>(null)
+
+  const toastTimer = useRef(0)
+  const notify = useCallback((message: string) => {
+    setToast(message)
+    window.clearTimeout(toastTimer.current)
+    toastTimer.current = window.setTimeout(() => setToast(null), 2600)
+  }, [])
+
+  const loadFolders = useCallback(async () => {
+    try {
+      const res = await api.folders()
+      setFolders(res.folders)
+    } catch {
+      /* transient */
+    }
+  }, [])
+
+  const feed = useFeed({
+    scope,
+    order,
+    seed,
+    sessionStart: sessionStart.current,
+    version,
+    onLocked: (p) => {
+      setPendingScope(null)
+      setLockedPath(p)
+    },
+  })
+
+  useEffect(() => {
+    void loadFolders()
+  }, [loadFolders, version])
+
+  // index status polling (cheap) + auto refresh when a scan finishes
+  useEffect(() => {
+    let alive = true
+    const tick = async () => {
+      try {
+        const s = await api.indexStatus()
+        if (alive) setIndexStatus(s)
+      } catch {
+        /* ignore */
+      }
+    }
+    void tick()
+    const t = window.setInterval(tick, 2600)
+    return () => {
+      alive = false
+      window.clearInterval(t)
+    }
+  }, [])
+
+  const prevState = useRef('')
+  useEffect(() => {
+    const state = indexStatus?.state ?? ''
+    if (prevState.current === 'scanning' && state && state !== 'scanning') {
+      sessionStart.current = Math.floor(Date.now() / 1000) + 1
+      setSeed(randomSeed())
+      setVersion((v) => v + 1)
+    }
+    prevState.current = state
+  }, [indexStatus?.state])
+
+  const focusIndex = focusId != null ? feed.items.findIndex((i) => i.id === focusId) : -1
+  const focusItem = focusIndex >= 0 ? feed.items[focusIndex] : null
+
+  useEffect(() => {
+    if (focusId != null && focusIndex < 0) setFocusId(null)
+  }, [focusId, focusIndex])
+
+  const isFavorite = (item: MediaItem) => favorites[item.id] ?? item.fav
+
+  const toggleFavorite = async (item: MediaItem) => {
+    const next = !isFavorite(item)
+    setFavorites((f) => ({ ...f, [item.id]: next }))
+    try {
+      await api.favorite(item.id, next)
+    } catch {
+      setFavorites((f) => ({ ...f, [item.id]: !next }))
+      notify('收藏没有保存成功')
+    }
+  }
+
+  const applyScope = useCallback(
+    (path: string) => {
+      setFocusId(null)
+      setScope(path)
+      setSeed(randomSeed())
+      setActiveIndex(0)
+      setSheetOpen(false)
+    },
+    [],
+  )
+
+  const requestScope = (path: string) => {
+    const target = path ? folders.find((f) => f.path === path) : undefined
+    if (path && target?.locked) {
+      setPendingScope(path)
+      setLockedPath(path)
+      setSheetOpen(false)
+      return
+    }
+    applyScope(path)
+  }
+
+  const changeOrder = (next: 'name' | 'random') => {
+    if (next === order) return
+    setFocusId(null)
+    setOrder(next)
+    setSeed(randomSeed())
+    setActiveIndex(0)
+  }
+
+  const refresh = () => {
+    sessionStart.current = Math.floor(Date.now() / 1000) + 1
+    setSeed(randomSeed())
+    setVersion((v) => v + 1)
+    notify(order === 'random' ? '已重新洗牌' : '已刷新内容')
+  }
+
+  const handleUnlock = async (password: string) => {
+    const path = lockedPath
+    if (path == null) return
+    await api.unlock(path, password)
+    setLockedPath(null)
+    if (pendingScope != null) {
+      applyScope(pendingScope)
+      setPendingScope(null)
+    }
+    setVersion((v) => v + 1)
+    void loadFolders()
+    notify('已解锁')
+  }
+
+  const openAdmin = async () => {
+    try {
+      const me = await api.me()
+      if (me.admin) setAdminOpen(true)
+      else setLoginOpen(true)
+    } catch {
+      setLoginOpen(true)
+    }
+  }
+
+  const handleAdminLogin = async (password: string) => {
+    await api.adminLogin(password)
+    setLoginOpen(false)
+    setAdminOpen(true)
+  }
+
+  const exitAdmin = async () => {
+    try {
+      await api.adminLogout()
+    } catch {
+      /* ignore */
+    }
+    setAdminOpen(false)
+    setVersion((v) => v + 1)
+    void loadFolders()
+    notify('已退出管理后台')
+  }
+
+  const preload = indexStatus?.preload ?? DEFAULT_PRELOAD
+  const scopeLabel = scope ? scope.split('/').slice(-1)[0] : '全部影像'
+  const progress = feed.items.length ? ((activeIndex + 1) / feed.items.length) * 100 : 0
+  const indexingText = indexStatus
+    ? `正在建立索引 ${indexStatus.scanned}${indexStatus.total ? ` / ${indexStatus.total}` : ''}`
+    : '正在建立索引'
+
+  return (
+    <div className={`app${collapsed ? ' sidebar-collapsed' : ''}`}>
+      <Sidebar
+        items={feed.items}
+        activeIndex={activeIndex}
+        total={feed.total}
+        onJump={(index) => {
+          setFocusId(null)
+          setScrollTarget({ index, nonce: Date.now() })
+        }}
+        onCollapse={() => setCollapsed(true)}
+      />
+
+      <main className="stage">
+        <div className="progress-rail">
+          <i style={{ width: `${progress}%` }} />
+        </div>
+
+        <TopBar mode={mode} onTheme={cycle} onAdmin={() => void openAdmin()} count={feed.total} />
+
+        {collapsed && (
+          <button
+            className="icon-btn sidebar-toggle"
+            onClick={() => setCollapsed(false)}
+            title="展开侧栏"
+          >
+            <Panel size={16} />
+          </button>
+        )}
+
+        {indexStatus?.indexing && (
+          <div className="index-banner">
+            <Spinner size={13} />
+            {indexingText}
+          </div>
+        )}
+
+        {feed.error && feed.error !== 'locked' && (
+          <div className="index-banner" style={{ borderColor: 'var(--accent-line)' }}>
+            {feed.error}
+          </div>
+        )}
+
+        <Feed
+          items={feed.items}
+          activeIndex={activeIndex}
+          preload={preload}
+          focusId={focusId}
+          favorites={favorites}
+          loading={feed.loading}
+          indexing={!!indexStatus?.indexing}
+          indexText={indexingText}
+          resetKey={`${scope}|${order}|${seed}|${version}`}
+          scrollTarget={scrollTarget}
+          onActiveIndex={setActiveIndex}
+          onOpen={(id) => setFocusId(id)}
+          onFavorite={(item) => void toggleFavorite(item)}
+          onLoadMore={feed.loadMore}
+        />
+
+        <Controls
+          scopeLabel={scopeLabel}
+          scopeActive={scope !== ''}
+          order={order}
+          onScopeClick={() => setSheetOpen(true)}
+          onOrder={changeOrder}
+          onRefresh={refresh}
+        />
+      </main>
+
+      <AnimatePresence>
+        {focusItem && (
+          <FocusView
+            key="focus"
+            item={focusItem}
+            index={focusIndex}
+            total={feed.items.length}
+            favorite={isFavorite(focusItem)}
+            onClose={() => setFocusId(null)}
+            onFavorite={() => void toggleFavorite(focusItem)}
+          />
+        )}
+      </AnimatePresence>
+
+      <AnimatePresence>
+        {sheetOpen && (
+          <FolderSheet
+            key="sheet"
+            folders={folders}
+            scope={scope}
+            total={feed.total}
+            onSelect={requestScope}
+            onClose={() => setSheetOpen(false)}
+          />
+        )}
+      </AnimatePresence>
+
+      <AnimatePresence>
+        {lockedPath != null && (
+          <PasswordDialog
+            key="unlock"
+            eyebrow="受保护的路径"
+            title="需要密码"
+            description={
+              <>
+                <span style={{ color: 'var(--text-dim)' }}>{lockedPath || '根目录'}</span>{' '}
+                已设置访问密码，验证后本次会话内可见。
+              </>
+            }
+            submitLabel="解锁"
+            onSubmit={handleUnlock}
+            onClose={() => {
+              setLockedPath(null)
+              setPendingScope(null)
+            }}
+          />
+        )}
+      </AnimatePresence>
+
+      <AnimatePresence>
+        {loginOpen && (
+          <PasswordDialog
+            key="admin-login"
+            eyebrow="管理后台"
+            title="管理员登录"
+            description="输入 ADMIN_PASSWORD 环境变量中的密码。"
+            submitLabel="进入"
+            footer={
+              <a
+                className="repo-link"
+                href="https://github.com/AndreasByrsting/lmageFeed"
+                target="_blank"
+                rel="noreferrer noopener"
+              >
+                <Github size={15} />
+                <span>github.com/AndreasByrsting/lmageFeed</span>
+              </a>
+            }
+            onSubmit={handleAdminLogin}
+            onClose={() => setLoginOpen(false)}
+          />
+        )}
+      </AnimatePresence>
+
+      {adminOpen && (
+        <Admin
+          onExit={() => void exitAdmin()}
+          onRulesChanged={() => {
+            void loadFolders()
+            setVersion((v) => v + 1)
+          }}
+          notify={notify}
+        />
+      )}
+
+      {toast && <div className="toast">{toast}</div>}
+    </div>
+  )
+}

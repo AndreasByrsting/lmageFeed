@@ -1,0 +1,35 @@
+# dependencies
+node_modules/
+web/node_modules/
+
+# build artifacts
+.bin/
+server/internal/web/dist/assets/
+*.exe
+*.exe~
+
+# runtime data / caches
+.data/
+.thumbs/
+.shots/
+.tools/
+.testdata*/
+.emptymedia/
+.emptydata/
+
+# media library (mounted at /media, never committed)
+media/
+data/
+
+# local env
+.env
+.env.local
+
+# OS
+.DS_Store
+Thumbs.db
+
+# editors / AI workspace
+.workbuddy/
+.idea/
+.vscode/

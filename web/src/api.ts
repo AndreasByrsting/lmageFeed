@@ -1,0 +1,189 @@
+export type MediaKind = 'image' | 'video'
+
+export interface MediaItem {
+  id: number
+  path: string
+  name: string
+  folder: string
+  type: MediaKind
+  w: number
+  h: number
+  duration?: number
+  mtime: number
+  indexedAt: number
+  fav: boolean
+}
+
+export interface FeedResponse {
+  items: MediaItem[]
+  nextCursor: string
+  hasMore: boolean
+  indexing: boolean
+  indexState: string
+  total: number
+}
+
+export interface Folder {
+  path: string
+  name: string
+  count: number
+  cover?: number
+  locked?: boolean
+  depth: number
+}
+
+export interface IndexStatus {
+  state: 'idle' | 'scanning' | 'ready' | 'error'
+  total: number
+  scanned: number
+  added: number
+  updated: number
+  removed: number
+  errors: number
+  startedAt: number
+  finishedAt: number
+  message?: string
+  indexing: boolean
+  media: number
+  preload?: number
+}
+
+export interface AdminFolder {
+  path: string
+  name: string
+  depth: number
+  count: number
+  direct: number
+  visible: boolean
+  requirePassword: boolean
+  hasPassword: boolean
+  inherit: boolean
+  ruleExists: boolean
+  effectiveHidden: boolean
+  locked: boolean
+}
+
+export interface AdminStatus {
+  index: Omit<IndexStatus, 'indexing' | 'media'>
+  stats: { media: number; folders: number; favorites: number; deleted: number; indexed: number }
+  mediaRoot: string
+  dataDir: string
+  preloadCount: number
+  defaultPassword: boolean
+}
+
+export class ApiError extends Error {
+  status: number
+  code: string
+  constructor(status: number, code: string, message: string) {
+    super(message)
+    this.status = status
+    this.code = code
+  }
+}
+
+async function request<T>(url: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(url, {
+    credentials: 'same-origin',
+    headers: init?.body ? { 'Content-Type': 'application/json' } : undefined,
+    ...init,
+  })
+  if (!res.ok) {
+    let code = 'error'
+    let message = res.statusText
+    try {
+      const body = await res.json()
+      code = body.error ?? code
+      message = body.message ?? message
+    } catch {
+      /* ignore */
+    }
+    throw new ApiError(res.status, code, message)
+  }
+  if (res.status === 204) return undefined as T
+  return (await res.json()) as T
+}
+
+export interface FeedParams {
+  scope: 'all' | 'folder'
+  folder: string
+  order: 'name' | 'random'
+  seed: number
+  sessionStart: number
+  cursor?: string
+  limit?: number
+}
+
+export const api = {
+  feed(p: FeedParams) {
+    const q = new URLSearchParams({
+      scope: p.scope,
+      order: p.order,
+      seed: String(p.seed),
+      session_start: String(p.sessionStart),
+      limit: String(p.limit ?? 24),
+    })
+    if (p.scope === 'folder' && p.folder) q.set('folder', p.folder)
+    if (p.cursor) q.set('cursor', p.cursor)
+    return request<FeedResponse>(`/api/feed?${q.toString()}`)
+  },
+  folders() {
+    return request<{ folders: Folder[] }>('/api/folders')
+  },
+  indexStatus() {
+    return request<IndexStatus>('/api/index-status')
+  },
+  unlock(path: string, password: string) {
+    return request<{ ok: boolean }>('/api/unlock', {
+      method: 'POST',
+      body: JSON.stringify({ path, password }),
+    })
+  },
+  favorite(id: number, on: boolean) {
+    return request<{ ok: boolean; fav: boolean }>(`/api/favorite/${id}`, {
+      method: on ? 'POST' : 'DELETE',
+    })
+  },
+  me() {
+    return request<{ admin: boolean; unlocks: string[] }>('/api/me')
+  },
+  adminLogin(password: string) {
+    return request<{ ok: boolean }>('/api/admin/login', {
+      method: 'POST',
+      body: JSON.stringify({ password }),
+    })
+  },
+  adminLogout() {
+    return request<{ ok: boolean }>('/api/admin/logout', { method: 'POST' })
+  },
+  adminStatus() {
+    return request<AdminStatus>('/api/admin/status')
+  },
+  adminFolders() {
+    return request<{ folders: AdminFolder[]; defaultPassword: boolean }>('/api/admin/folders')
+  },
+  putRule(body: {
+    path: string
+    visible: boolean
+    requirePassword: boolean
+    password?: string
+    inherit: boolean
+  }) {
+    return request<{ ok: boolean }>('/api/admin/rules', {
+      method: 'PUT',
+      body: JSON.stringify(body),
+    })
+  },
+  deleteRule(path: string) {
+    return request<{ ok: boolean }>(`/api/admin/rules?path=${encodeURIComponent(path)}`, {
+      method: 'DELETE',
+    })
+  },
+  rescan() {
+    return request<{ ok: boolean }>('/api/admin/rescan', { method: 'POST' })
+  },
+}
+
+export const mediaURL = (id: number) => `/api/media/${id}`
+export const thumbURL = (id: number, mtime: number) => `/api/thumb/${id}?v=${mtime}`
+export const cacheBust = (id: number) => `/api/media/${id}`

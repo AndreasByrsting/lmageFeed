@@ -1,0 +1,354 @@
+import { useCallback, useEffect, useState } from 'react'
+import type { CSSProperties } from 'react'
+import { ApiError, api } from '../api'
+import type { AdminFolder, AdminStatus } from '../api'
+import { ArrowLeft, Check, EyeOff, FolderIcon, Key, Refresh, Spinner } from '../icons'
+
+interface Props {
+  onExit: () => void
+  onRulesChanged: () => void
+  notify: (message: string) => void
+}
+
+function stateLabel(state: string) {
+  switch (state) {
+    case 'scanning':
+      return '索引中'
+    case 'ready':
+      return '已就绪'
+    case 'error':
+      return '出错'
+    default:
+      return '待机'
+  }
+}
+
+export function Admin({ onExit, onRulesChanged, notify }: Props) {
+  const [status, setStatus] = useState<AdminStatus | null>(null)
+  const [folders, setFolders] = useState<AdminFolder[]>([])
+  const [defaultPassword, setDefaultPassword] = useState(false)
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+  const [rescanning, setRescanning] = useState(false)
+  const [editing, setEditing] = useState<string | null>(null)
+  const [draft, setDraft] = useState('')
+  const [saving, setSaving] = useState<string | null>(null)
+
+  const load = useCallback(async () => {
+    try {
+      const [s, f] = await Promise.all([api.adminStatus(), api.adminFolders()])
+      setStatus(s)
+      setFolders(f.folders)
+      setDefaultPassword(f.defaultPassword)
+      setError('')
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) {
+        onExit()
+        return
+      }
+      setError(err instanceof Error ? err.message : '加载失败')
+    } finally {
+      setLoading(false)
+    }
+  }, [onExit])
+
+  useEffect(() => {
+    void load()
+  }, [load])
+
+  useEffect(() => {
+    if (status?.index.state !== 'scanning') return
+    const t = window.setInterval(async () => {
+      try {
+        const s = await api.adminStatus()
+        setStatus(s)
+        if (s.index.state !== 'scanning') void load()
+      } catch {
+        /* ignore */
+      }
+    }, 1500)
+    return () => window.clearInterval(t)
+  }, [status?.index.state, load])
+
+  const patch = async (node: AdminFolder, next: Partial<AdminFolder>) => {
+    setSaving(node.path)
+    try {
+      await api.putRule({
+        path: node.path,
+        visible: next.visible ?? node.visible,
+        requirePassword: next.requirePassword ?? node.requirePassword,
+        inherit: next.inherit ?? node.inherit,
+      })
+      await load()
+      onRulesChanged()
+    } catch (err) {
+      notify(err instanceof Error ? err.message : '保存失败')
+    } finally {
+      setSaving(null)
+    }
+  }
+
+  const savePassword = async (node: AdminFolder) => {
+    if (!draft.trim()) {
+      notify('密码不能为空')
+      return
+    }
+    setSaving(node.path)
+    try {
+      await api.putRule({
+        path: node.path,
+        visible: node.visible,
+        requirePassword: true,
+        password: draft,
+        inherit: node.inherit,
+      })
+      setEditing(null)
+      setDraft('')
+      await load()
+      onRulesChanged()
+      notify('路径密码已更新')
+    } catch (err) {
+      notify(err instanceof Error ? err.message : '保存失败')
+    } finally {
+      setSaving(null)
+    }
+  }
+
+  const togglePassword = (node: AdminFolder) => {
+    if (node.requirePassword) {
+      void patch(node, { requirePassword: false })
+      return
+    }
+    setEditing(node.path)
+    setDraft('')
+  }
+
+  const rescan = async () => {
+    setRescanning(true)
+    try {
+      await api.rescan()
+      notify('已开始重新扫描')
+      window.setTimeout(() => void load(), 600)
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 409) notify('索引正在进行中')
+      else notify(err instanceof Error ? err.message : '无法启动扫描')
+    } finally {
+      setRescanning(false)
+    }
+  }
+
+  const idx = status?.index
+  const percent = idx && idx.total > 0 ? Math.min(100, Math.round((idx.scanned / idx.total) * 100)) : 0
+
+  return (
+    <div className="admin">
+      <div className="admin-inner">
+        <div className="admin-head">
+          <button className="back" onClick={onExit}>
+            <ArrowLeft size={15} />
+            返回影像流
+          </button>
+          <h2>控制台</h2>
+          <span className="tag">admin</span>
+          <button
+            className="icon-btn"
+            style={{ marginLeft: 'auto' }}
+            onClick={() => void load()}
+            title="刷新"
+          >
+            <Refresh size={16} />
+          </button>
+        </div>
+
+        {defaultPassword && (
+          <div className="warn-banner">
+            <Key size={16} style={{ marginTop: 2, flex: '0 0 auto', color: 'var(--accent)' }} />
+            <div>
+              管理员密码仍是默认值 <b>123456</b>。请通过环境变量 <b>ADMIN_PASSWORD</b> 修改，容器重启后该提示即消失。
+            </div>
+          </div>
+        )}
+
+        {error && <div className="warn-banner">{error}</div>}
+
+        <div className="card">
+          <div className="card-head">
+            <div style={{ minWidth: 0 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                <h3>索引状态</h3>
+                <span className="state-pill">
+                  <span className={`state-dot is-${idx?.state ?? 'idle'}`} />
+                  {stateLabel(idx?.state ?? 'idle')}
+                </span>
+              </div>
+              <div className="sub">
+                {idx?.state === 'scanning'
+                  ? `已扫描 ${idx.scanned} / ${idx.total}`
+                  : idx?.state === 'ready'
+                    ? `上次扫描完成 · ${new Date((idx.finishedAt || 0) * 1000).toLocaleString()}`
+                    : idx?.message || '等待扫描'}
+              </div>
+            </div>
+            <button
+              className="mini-btn is-accent"
+              onClick={rescan}
+              disabled={rescanning || idx?.state === 'scanning'}
+            >
+              {rescanning || idx?.state === 'scanning' ? <Spinner size={13} /> : <Refresh size={13} />}
+              <span style={{ marginLeft: 6 }}>重新扫描</span>
+            </button>
+          </div>
+
+          {idx?.state === 'scanning' && (
+            <>
+              <div className="progress">
+                <i style={{ width: `${percent}%` }} />
+              </div>
+              <div style={{ fontSize: 11, color: 'var(--faint)' }}>
+                {percent}% · 新增 {idx.added} · 更新 {idx.updated} · 移除 {idx.removed}
+              </div>
+            </>
+          )}
+
+          <div className="stats-grid" style={{ marginTop: 14 }}>
+            <div className="stat">
+              <div className="k">Media</div>
+              <div className="v">
+                {status?.stats.media ?? '—'}
+                <small>项</small>
+              </div>
+            </div>
+            <div className="stat">
+              <div className="k">Folders</div>
+              <div className="v">{status?.stats.folders ?? '—'}</div>
+            </div>
+            <div className="stat">
+              <div className="k">Favorites</div>
+              <div className="v">{status?.stats.favorites ?? '—'}</div>
+            </div>
+            <div className="stat">
+              <div className="k">Missing</div>
+              <div className="v">{status?.stats.deleted ?? '—'}</div>
+            </div>
+          </div>
+
+          {idx && (idx.added > 0 || idx.updated > 0 || idx.removed > 0 || idx.errors > 0) && idx.state !== 'scanning' && (
+            <div style={{ marginTop: 12, fontSize: 11.5, color: 'var(--muted)' }}>
+              最近一次扫描：新增 {idx.added} · 更新 {idx.updated} · 标记移除 {idx.removed}
+              {idx.errors > 0 ? ` · 错误 ${idx.errors}` : ''}
+            </div>
+          )}
+        </div>
+
+        <div className="card">
+          <div className="card-head">
+            <div>
+              <h3>路径权限</h3>
+              <div className="sub">
+                「继承」让子目录沿用当前规则；关闭「可见」会强制屏蔽整棵子树 · 共 {folders.length} 个目录
+              </div>
+            </div>
+          </div>
+
+          {loading ? (
+            <div className="admin-empty">
+              <Spinner size={18} />
+            </div>
+          ) : folders.length === 0 ? (
+            <div className="admin-empty">还没有索引到目录</div>
+          ) : (
+            <div className="rule-list">
+              {folders.map((f) => (
+                <div key={f.path || '/'} className={`rule-row${f.effectiveHidden ? ' is-hidden-rule' : ''}`}>
+                  <div className="rule-name">
+                    <span className="indent" style={{ '--depth': f.depth } as CSSProperties} />
+                    {f.effectiveHidden ? <EyeOff size={14} /> : <FolderIcon size={14} />}
+                    <span className="nm">{f.name}</span>
+                    <span className="cnt">{f.count}</span>
+                    {saving === f.path && <Spinner size={12} />}
+                    {f.hasPassword && <Check size={12} style={{ color: 'var(--accent)' }} />}
+                  </div>
+
+                  <div className="rule-controls">
+                    <label className="switch">
+                      <input
+                        type="checkbox"
+                        checked={f.visible}
+                        onChange={() => void patch(f, { visible: !f.visible })}
+                      />
+                      可见
+                    </label>
+                    <label className="switch">
+                      <input
+                        type="checkbox"
+                        checked={f.requirePassword}
+                        onChange={() => togglePassword(f)}
+                      />
+                      密码
+                    </label>
+                    <label className="switch">
+                      <input
+                        type="checkbox"
+                        checked={f.inherit}
+                        onChange={() => void patch(f, { inherit: !f.inherit })}
+                      />
+                      继承
+                    </label>
+
+                    {editing === f.path ? (
+                      <div className="pw-inline">
+                        <input
+                          autoFocus
+                          type="password"
+                          value={draft}
+                          placeholder="设置路径密码"
+                          onChange={(e) => setDraft(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') void savePassword(f)
+                            if (e.key === 'Escape') setEditing(null)
+                          }}
+                        />
+                        <button className="mini-btn is-accent" onClick={() => void savePassword(f)}>
+                          保存
+                        </button>
+                        <button className="mini-btn" onClick={() => setEditing(null)}>
+                          取消
+                        </button>
+                      </div>
+                    ) : (
+                      f.requirePassword && (
+                        <button className="mini-btn" onClick={() => { setEditing(f.path); setDraft('') }}>
+                          {f.hasPassword ? '重设密码' : '设置密码'}
+                        </button>
+                      )
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+
+        <div className="card">
+          <div className="card-head">
+            <div>
+              <h3>运行环境</h3>
+              <div className="sub">只读挂载媒体目录，写入全部落在数据卷</div>
+            </div>
+          </div>
+          <div className="paths">
+            <div>
+              媒体根 <code>{status?.mediaRoot ?? '—'}</code>（只读）
+            </div>
+            <div>
+              数据目录 <code>{status?.dataDir ?? '—'}</code>（SQLite / 会话 / 缩略图）
+            </div>
+            <div>
+              预加载 <code>{status?.preloadCount ?? '—'}</code> 张
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  )
+}
