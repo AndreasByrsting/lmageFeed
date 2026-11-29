@@ -15,9 +15,9 @@
 - **日间 / 夜间配色**：默认跟随浏览器时间（06:00–18:00 日间，其余夜间），点击右上角按钮可循环切换「自动 → 日间 → 夜间 → 自动」，选择存在 localStorage。
 - **缩略图**：`/data/thumbs` 缓存，480px JPEG，低优先级 worker 生成；缩略图未就绪时前端自动重试或回退原图。安装 ffmpeg 后可为视频生成真实首帧。
 
-## 快速开始（Docker）
+## 快速开始
 
-直接拉取 CI 构建好的镜像（`linux/amd64` + `linux/arm64`）：
+镜像已发布在 Docker Hub（`linux/amd64` / `linux/arm64`），一条命令拉起：
 
 ```bash
 docker run -d --name imagefeed \
@@ -28,46 +28,17 @@ docker run -d --name imagefeed \
   andreasgyh/imagefeed:latest
 ```
 
-本地自己构建：
+- `/host/photos` 换成你自己的图片目录，以只读方式挂到容器里的 `/media`
+- `/host/data` 存放数据库、会话和缩略图缓存，需要可写
+- `ADMIN_PASSWORD` 是后台管理密码，不设置时默认 `123456`（启动日志会一直提醒你改）
+
+打开 `http://localhost:8080` 即可。首次启动会在后台建立索引，扫描期间已扫完的图片就能正常刷。
+
+也可以先改 `docker-compose.yml` 里的媒体路径和密码，再：
 
 ```bash
-docker build -t imagefeed .
-docker run -d --name imagefeed \
-  -p 8080:8080 \
-  -v /host/photos:/media:ro \
-  -v /host/data:/data \
-  -e ADMIN_PASSWORD='换成你的密码' \
-  imagefeed
+docker compose up -d
 ```
-
-打开 `http://localhost:8080`。
-
-或者用 compose（直接用已发布的镜像）：
-
-```bash
-MEDIA_HOST_PATH=/host/photos ADMIN_PASSWORD=xxxx docker compose up -d
-```
-
-想本地从源码构建，加 `--build` 即可：`docker compose up -d --build`。
-
-需要视频首帧缩略图时：`docker build --build-arg WITH_FFMPEG=1 -t imagefeed .`
-
-## 构建与发布（GitHub Actions）
-
-`.github/workflows/release.yml` 在 **push 到 `main`** 或推送 `v*` 标签时触发，多架构构建并推送到 Docker Hub：
-
-- 镜像：`${DOCKER_USERNAME}/imagefeed`（Docker Hub：<https://hub.docker.com/repository/docker/andreasgyh/imagefeed>）
-- 标签：`latest`（每次 push `main`）、`sha-<short>`、`v1.2.3` / `1.2` / `1`（打 tag 时）
-- 平台：`linux/amd64, linux/arm64`（QEMU + Buildx，GHA 层缓存）
-
-仓库 Secrets 需要：
-
-| Secret | 说明 |
-| --- | --- |
-| `DOCKER_USERNAME` | Docker Hub 用户名 |
-| `DOCKERHUB_TOKEN` | Docker Hub Access Token（需 Read & Write） |
-
-也可以在 Actions 页面手动 `Run workflow`，勾选 `with_ffmpeg` 构建带 ffmpeg 的版本。
 
 ## 环境变量
 
@@ -92,7 +63,7 @@ PORT=8080 DATA_DIR=../.data MEDIA_ROOT=../media ADMIN_PASSWORD=123456 go run ./c
 
 生产构建：`cd web && npm run build`（产物直接写入 `server/internal/web/dist`，由 Go embed 进二进制），再 `cd server && go build ./cmd/server`。
 
-> `server/internal/web/dist/` 里提交的 `index.html` 只是占位页（`dist/assets/` 已被忽略，产物由 CI 构建），所以本地 `npm run build` 会改动这个文件，提交前忽略它即可。
+> `server/internal/web/dist/` 里提交的 `index.html` 只是占位页（`dist/assets/` 不入库，构建镜像时会重新生成），本地执行 `npm run build` 会改动这个文件，提交前跳过它即可。
 
 生成示例素材：`cd server && go run ./tools/seed ../media`。
 
