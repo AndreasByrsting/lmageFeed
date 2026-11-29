@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { CSSProperties } from 'react'
 import { ApiError, api } from '../api'
 import type { AdminFolder, AdminStatus } from '../api'
-import { ArrowLeft, Check, ChevronDown, EyeOff, FolderIcon, Key, Refresh, Spinner } from '../icons'
+import { ArrowLeft, ChevronDown, EyeOff, FolderIcon, Key, Lock, Refresh, Spinner } from '../icons'
 
 interface Props {
   onExit: () => void
@@ -33,9 +33,11 @@ export function Admin({ onExit, onRulesChanged, notify }: Props) {
   const [editing, setEditing] = useState<string | null>(null)
   const [draft, setDraft] = useState('')
   const [saving, setSaving] = useState<string | null>(null)
-  // paths collapsed in the permission tree; everything below top level starts folded
-  const [folded, setFolded] = useState<Set<string>>(new Set())
-  const [foldSeeded, setFoldSeeded] = useState(false)
+  // expanded parent paths in the permission tree; everything starts folded so
+  // a wide library stays readable
+  const [expanded, setExpanded] = useState<Set<string>>(new Set())
+  // path whose rule editor is open
+  const [openPath, setOpenPath] = useState<string | null>(null)
 
   const load = useCallback(async () => {
     try {
@@ -59,12 +61,6 @@ export function Admin({ onExit, onRulesChanged, notify }: Props) {
     void load()
   }, [load])
 
-  useEffect(() => {
-    if (foldSeeded || !folders.length) return
-    setFolded(new Set(folders.filter((f) => f.depth > 0).map((f) => f.path)))
-    setFoldSeeded(true)
-  }, [folders, foldSeeded])
-
   const tree = useMemo(() => {
     const parentOf = (p: string) => {
       const i = p.lastIndexOf('/')
@@ -79,7 +75,7 @@ export function Admin({ onExit, onRulesChanged, notify }: Props) {
     for (const f of folders) {
       let p = parentOf(f.path)
       while (p) {
-        if (folded.has(p)) {
+        if (!expanded.has(p)) {
           hidden.add(f.path)
           break
         }
@@ -87,16 +83,15 @@ export function Admin({ onExit, onRulesChanged, notify }: Props) {
       }
     }
     return { kids, hidden }
-  }, [folders, folded])
+  }, [folders, expanded])
 
-  const toggleFold = (path: string) =>
-    setFolded((prev) => {
+  const toggleExpand = (path: string) =>
+    setExpanded((prev) => {
       const next = new Set(prev)
       if (next.has(path)) next.delete(path)
       else next.add(path)
       return next
     })
-
 
   useEffect(() => {
     if (status?.index.state !== 'scanning') return
@@ -287,7 +282,18 @@ export function Admin({ onExit, onRulesChanged, notify }: Props) {
             <div>
               <h3>路径权限</h3>
               <div className="sub">
-                「继承」让子目录沿用当前规则；关闭「可见」会强制屏蔽整棵子树 · 共 {folders.length} 个目录
+                <span className="legend-row">
+                  <span className="legend">
+                    <Lock size={11} /> 需要密码
+                  </span>
+                  <span className="legend">
+                    <EyeOff size={11} /> 已隐藏
+                  </span>
+                  <span className="legend">
+                    <FolderIcon size={11} /> 公开
+                  </span>
+                </span>
+                <span>默认收起子路径 · 点击目录展开规则 · 共 {folders.length} 个目录</span>
               </div>
             </div>
           </div>
@@ -300,85 +306,147 @@ export function Admin({ onExit, onRulesChanged, notify }: Props) {
             <div className="admin-empty">还没有索引到目录</div>
           ) : (
             <div className="rule-list">
-              {folders.filter((f) => !tree.hidden.has(f.path)).map((f) => (
-                <div key={f.path || '/'} className={`rule-row${f.effectiveHidden ? ' is-hidden-rule' : ''}`}>
-                  <div className="rule-name">
-                    {tree.kids.has(f.path) ? (
+              {folders.filter((f) => !tree.hidden.has(f.path)).map((f) => {
+                const hasKids = tree.kids.has(f.path)
+                const childOpen = expanded.has(f.path)
+                const open = openPath === f.path
+                return (
+                  <div key={f.path || '/'} className="rule-node">
+                    <div
+                      className={`rule-row${f.effectiveHidden ? ' is-hidden-rule' : ''}${
+                        open ? ' is-open' : ''
+                      }`}
+                    >
+                      {hasKids ? (
+                        <button
+                          className={`tree-tog${childOpen ? '' : ' is-closed'}`}
+                          aria-label={childOpen ? '收起子目录' : '展开子目录'}
+                          aria-expanded={childOpen}
+                          onClick={() => toggleExpand(f.path)}
+                        >
+                          <ChevronDown size={13} />
+                        </button>
+                      ) : (
+                        <span className="tree-tog is-empty" />
+                      )}
                       <button
-                        className={`tree-tog${folded.has(f.path) ? ' is-closed' : ''}`}
-                        aria-label={folded.has(f.path) ? '展开子目录' : '收起子目录'}
-                        aria-expanded={!folded.has(f.path)}
-                        onClick={() => toggleFold(f.path)}
+                        className="rule-main"
+                        aria-expanded={open}
+                        onClick={() => setOpenPath(open ? null : f.path)}
                       >
-                        <ChevronDown size={13} />
+                        <span className="indent" style={{ '--depth': f.depth } as CSSProperties} />
+                        <span
+                          className={`rule-ico${f.locked ? ' is-lock' : ''}${
+                            f.effectiveHidden && !f.locked ? ' is-off' : ''
+                          }`}
+                        >
+                          {f.locked ? (
+                            <Lock size={15} />
+                          ) : f.effectiveHidden ? (
+                            <EyeOff size={15} />
+                          ) : (
+                            <FolderIcon size={15} />
+                          )}
+                        </span>
+                        <span className="nm">{f.name || '根目录'}</span>
+                        <span className="r-tags">
+                          {f.effectiveHidden && <span className="r-tag is-off">隐藏</span>}
+                          {f.requirePassword ? (
+                            <span className="r-tag is-lock">加密</span>
+                          ) : (
+                            f.locked && <span className="r-tag is-lock">继承加密</span>
+                          )}
+                          {!f.inherit && <span className="r-tag">独立</span>}
+                        </span>
+                        <span className="cnt">{f.count}</span>
+                        {saving === f.path && <Spinner size={12} />}
+                        <ChevronDown size={13} className={`r-caret${open ? ' is-open' : ''}`} />
                       </button>
-                    ) : (
-                      <span className="tree-tog is-empty" />
-                    )}
-                    <span className="indent" style={{ '--depth': f.depth } as CSSProperties} />
-                    {f.effectiveHidden ? <EyeOff size={14} /> : <FolderIcon size={14} />}
-                    <span className="nm">{f.name}</span>
-                    <span className="cnt">{f.count}</span>
-                    {saving === f.path && <Spinner size={12} />}
-                    {f.hasPassword && <Check size={12} style={{ color: 'var(--accent)' }} />}
-                  </div>
+                    </div>
 
-                  <div className="rule-controls">
-                    <label className="switch">
-                      <input
-                        type="checkbox"
-                        checked={f.visible}
-                        onChange={() => void patch(f, { visible: !f.visible })}
-                      />
-                      可见
-                    </label>
-                    <label className="switch">
-                      <input
-                        type="checkbox"
-                        checked={f.requirePassword}
-                        onChange={() => togglePassword(f)}
-                      />
-                      密码
-                    </label>
-                    <label className="switch">
-                      <input
-                        type="checkbox"
-                        checked={f.inherit}
-                        onChange={() => void patch(f, { inherit: !f.inherit })}
-                      />
-                      继承
-                    </label>
+                    {open && (
+                      <div className="rule-detail">
+                        <div className="rule-path">
+                          <code>/{f.path}</code>
+                          <span>
+                            {f.inherit ? '规则向下继承子目录' : '规则只作用于当前目录'}
+                          </span>
+                        </div>
 
-                    {editing === f.path ? (
-                      <div className="pw-inline">
-                        <input
-                          autoFocus
-                          type="password"
-                          value={draft}
-                          placeholder="设置路径密码"
-                          onChange={(e) => setDraft(e.target.value)}
-                          onKeyDown={(e) => {
-                            if (e.key === 'Enter') void savePassword(f)
-                            if (e.key === 'Escape') setEditing(null)
-                          }}
-                        />
-                        <button className="mini-btn is-accent" onClick={() => void savePassword(f)}>
-                          保存
-                        </button>
-                        <button className="mini-btn" onClick={() => setEditing(null)}>
-                          取消
-                        </button>
+                        <div className="rule-controls">
+                          <label className="switch">
+                            <input
+                              type="checkbox"
+                              checked={f.visible}
+                              onChange={() => void patch(f, { visible: !f.visible })}
+                            />
+                            可见
+                          </label>
+                          <label className="switch">
+                            <input
+                              type="checkbox"
+                              checked={f.requirePassword}
+                              onChange={() => togglePassword(f)}
+                            />
+                            密码
+                          </label>
+                          <label className="switch">
+                            <input
+                              type="checkbox"
+                              checked={f.inherit}
+                              onChange={() => void patch(f, { inherit: !f.inherit })}
+                            />
+                            继承
+                          </label>
+
+                          {editing === f.path ? (
+                            <div className="pw-inline">
+                              <input
+                                autoFocus
+                                type="password"
+                                value={draft}
+                                placeholder="设置路径密码"
+                                onChange={(e) => setDraft(e.target.value)}
+                                onKeyDown={(e) => {
+                                  if (e.key === 'Enter') void savePassword(f)
+                                  if (e.key === 'Escape') setEditing(null)
+                                }}
+                              />
+                              <button
+                                className="mini-btn is-accent"
+                                onClick={() => void savePassword(f)}
+                              >
+                                保存
+                              </button>
+                              <button className="mini-btn" onClick={() => setEditing(null)}>
+                                取消
+                              </button>
+                            </div>
+                          ) : (
+                            f.requirePassword && (
+                              <button
+                                className="mini-btn"
+                                onClick={() => {
+                                  setEditing(f.path)
+                                  setDraft('')
+                                }}
+                              >
+                                {f.hasPassword ? '重设密码' : '设置密码'}
+                              </button>
+                            )
+                          )}
+                        </div>
+
+                        <div className="rule-hint">
+                          {f.effectiveHidden ? '访客看不到该目录' : '访客可以看到该目录'}
+                          {f.locked ? ' · 访问需要输入密码' : ''}
+                          {f.ruleExists ? '' : ' · 尚未单独设置规则'}
+                        </div>
                       </div>
-                    ) : (
-                      f.requirePassword && (
-                        <button className="mini-btn" onClick={() => { setEditing(f.path); setDraft('') }}>
-                          {f.hasPassword ? '重设密码' : '设置密码'}
-                        </button>
-                      )
                     )}
                   </div>
-                </div>
-              ))}
+                )
+              })}
             </div>
           )}
         </div>

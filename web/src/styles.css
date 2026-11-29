@@ -1085,7 +1085,8 @@ video {
     left: 50%;
     right: auto;
     bottom: 24px;
-    transform: translateX(-50%);
+    /* the motion animation owns `transform`, so centre with `translate` */
+    translate: -50% 0;
     width: min(460px, 92vw);
     border-radius: 22px;
     border: 1px solid var(--line);
@@ -1153,6 +1154,38 @@ video {
 .sheet-row.is-active {
   background: var(--accent-soft);
   color: var(--text);
+}
+
+.sheet-row.is-current {
+  position: relative;
+}
+
+.sheet-row.is-current::before {
+  content: '';
+  position: absolute;
+  left: 1px;
+  top: 24%;
+  bottom: 24%;
+  width: 2px;
+  border-radius: 2px;
+  background: var(--accent);
+}
+
+.sheet-row.is-current .s-name {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.sheet-row .s-now {
+  flex: 0 0 auto;
+  font-size: 10px;
+  line-height: 1;
+  padding: 4px 6px;
+  border-radius: 999px;
+  color: var(--accent);
+  background: var(--accent-soft);
+  border: 1px solid var(--accent-line);
+  letter-spacing: 0.02em;
 }
 
 .tree-tog {
@@ -1453,53 +1486,168 @@ video {
   border: 1px solid var(--line);
   border-radius: 13px;
   overflow: hidden;
+  background: var(--bg-soft);
+}
+
+.rule-node + .rule-node {
+  border-top: 1px solid var(--line);
 }
 
 .rule-row {
   display: flex;
   align-items: center;
-  gap: 12px;
-  padding: 11px 13px;
-  border-bottom: 1px solid var(--line);
-  min-height: 56px;
-  flex-wrap: wrap;
+  gap: 2px;
+  padding: 4px 10px 4px 7px;
+  min-height: 46px;
+  color: var(--text-dim);
+  transition: background 0.16s;
 }
 
-.rule-row:last-child {
-  border-bottom: 0;
+.rule-row:hover {
+  background: var(--seg-bg);
 }
 
-.rule-row.is-hidden-rule {
-  opacity: 0.72;
+.rule-row.is-open {
+  background: var(--seg-bg);
 }
 
-.rule-name {
-  flex: 1 1 190px;
+.rule-row.is-hidden-rule .nm {
+  color: var(--faint);
+}
+
+.rule-main {
+  flex: 1;
   min-width: 0;
   display: flex;
   align-items: center;
   gap: 8px;
-  font-size: 13px;
-  color: var(--text-dim);
+  padding: 6px 4px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
 }
 
-.rule-name .indent {
+.rule-main:focus-visible {
+  outline: 2px solid var(--accent-line);
+  outline-offset: -2px;
+}
+
+.rule-main .indent {
   flex: 0 0 auto;
   width: calc(var(--depth, 0) * 14px);
 }
 
-.rule-name .nm {
+.rule-ico {
+  flex: 0 0 auto;
+  display: grid;
+  place-items: center;
+  color: var(--muted);
+}
+
+.rule-ico.is-lock {
+  color: var(--accent);
+}
+
+.rule-ico.is-off {
+  color: var(--faint);
+}
+
+.rule-main .nm {
+  flex: 0 1 auto;
+  min-width: 0;
+  font-size: 13px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.rule-name .cnt {
-  margin-left: 8px;
+.r-tags {
+  display: flex;
+  gap: 4px;
+  flex: 0 0 auto;
+  margin-right: auto;
+}
+
+.r-tag {
+  font-size: 10px;
+  line-height: 1;
+  padding: 3.5px 6px;
+  border-radius: 999px;
+  border: 1px solid var(--line-strong);
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.r-tag.is-lock {
+  color: var(--accent);
+  border-color: var(--accent-line);
+  background: var(--accent-soft);
+}
+
+.r-tag.is-off {
+  color: var(--faint);
+  border-style: dashed;
+}
+
+.rule-main .cnt {
+  flex: 0 0 auto;
+  padding-left: 6px;
   font-size: 10.5px;
   color: var(--faint);
   font-variant-numeric: tabular-nums;
+}
+
+.r-caret {
   flex: 0 0 auto;
+  margin-left: 2px;
+  color: var(--faint);
+  transition: transform 0.18s var(--ease-out);
+}
+
+.r-caret.is-open {
+  transform: rotate(180deg);
+}
+
+.rule-detail {
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+  padding: 2px 16px 15px 33px;
+  animation: rule-in 0.18s var(--ease-out);
+}
+
+@keyframes rule-in {
+  from {
+    opacity: 0;
+    transform: translateY(-3px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.rule-path {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  flex-wrap: wrap;
+  font-size: 11px;
+  color: var(--faint);
+}
+
+.rule-path code {
+  font-family: ui-monospace, 'SFMono-Regular', Menlo, monospace;
+  font-size: 11px;
+  color: var(--text-dim);
+  background: var(--panel-solid);
+  border: 1px solid var(--line);
+  padding: 2px 7px;
+  border-radius: 6px;
 }
 
 .rule-controls {
@@ -1507,6 +1655,26 @@ video {
   align-items: center;
   gap: 14px;
   flex-wrap: wrap;
+}
+
+.rule-hint {
+  font-size: 11px;
+  color: var(--faint);
+  line-height: 1.5;
+}
+
+.legend-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-bottom: 3px;
+}
+
+.legend {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--muted);
 }
 
 .switch {

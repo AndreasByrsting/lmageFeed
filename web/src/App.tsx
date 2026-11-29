@@ -230,6 +230,8 @@ export default function App() {
     : scope
       ? scope.split('/').slice(-1)[0]
       : '全部影像'
+  // Folder of the item on screen: the picker reveals it and marks it.
+  const currentFolder = items[activeIndex]?.folder ?? null
   const progress = feed.items.length ? ((activeIndex + 1) / feed.items.length) * 100 : 0
   const indexingText = indexStatus
     ? `正在建立索引 ${indexStatus.scanned}${indexStatus.total ? ` / ${indexStatus.total}` : ''}`
@@ -325,6 +327,7 @@ export default function App() {
             favCount={favCount}
             scope={scope}
             total={indexStatus?.media ?? feed.total}
+            current={currentFolder}
             onSelect={requestScope}
             onClose={() => setSheetOpen(false)}
           />

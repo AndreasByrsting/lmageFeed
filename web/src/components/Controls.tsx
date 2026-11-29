@@ -1,5 +1,5 @@
 import { motion } from 'framer-motion'
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { CSSProperties } from 'react'
 import { FAV_SCOPE, isFavScope } from '../api'
 import type { Folder } from '../api'
@@ -69,6 +69,8 @@ interface SheetProps {
   favCount: number
   scope: string
   total: number
+  /** Folder of the item on screen, used to reveal and mark it; null if unknown. */
+  current: string | null
   onSelect: (path: string) => void
   onClose: () => void
 }
@@ -78,11 +80,53 @@ const parentOf = (p: string) => {
   return i < 0 ? '' : p.slice(0, i)
 }
 
-export function FolderSheet({ folders, favCount, scope, total, onSelect, onClose }: SheetProps) {
-  // Only top level is expanded by default; deep trees stay scannable.
-  const [collapsed, setCollapsed] = useState<Set<string>>(
-    () => new Set(folders.filter((f) => f.depth > 0).map((f) => f.path)),
+const ancestorsOf = (p: string) => {
+  const out: string[] = []
+  let cur = parentOf(p)
+  while (cur) {
+    out.push(cur)
+    cur = parentOf(cur)
+  }
+  return out
+}
+
+export function FolderSheet({
+  folders,
+  favCount,
+  scope,
+  total,
+  current,
+  onSelect,
+  onClose,
+}: SheetProps) {
+  // Every level starts folded, except the chain leading to what is on screen
+  // right now — opening the picker should land on the current folder.
+  const [expanded, setExpanded] = useState<Set<string>>(
+    () => new Set(ancestorsOf(current ?? '')),
   )
+
+  const listRef = useRef<HTMLDivElement | null>(null)
+  const currentRef = useRef<HTMLDivElement | null>(null)
+
+  useEffect(() => {
+    const list = listRef.current
+    const row = currentRef.current
+    if (!list || !row) return
+    const raf = requestAnimationFrame(() => {
+      const lb = list.getBoundingClientRect()
+      const rb = row.getBoundingClientRect()
+      list.scrollTop += rb.top - lb.top - (lb.height - rb.height) / 2
+    })
+    return () => cancelAnimationFrame(raf)
+  }, [])
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [onClose])
 
   const { kids, hidden } = useMemo(() => {
     const kids = new Set<string>()
@@ -94,7 +138,7 @@ export function FolderSheet({ folders, favCount, scope, total, onSelect, onClose
     for (const f of folders) {
       let p = parentOf(f.path)
       while (p) {
-        if (collapsed.has(p)) {
+        if (!expanded.has(p)) {
           hidden.add(f.path)
           break
         }
@@ -102,10 +146,10 @@ export function FolderSheet({ folders, favCount, scope, total, onSelect, onClose
       }
     }
     return { kids, hidden }
-  }, [folders, collapsed])
+  }, [folders, expanded])
 
   const toggle = (path: string) => {
-    setCollapsed((prev) => {
+    setExpanded((prev) => {
       const next = new Set(prev)
       if (next.has(path)) next.delete(path)
       else next.add(path)
@@ -141,7 +185,7 @@ export function FolderSheet({ folders, favCount, scope, total, onSelect, onClose
             关闭
           </button>
         </div>
-        <div className="sheet-list">
+        <div className="sheet-list" ref={listRef}>
           <div
             className={`sheet-row is-pin${favActive ? ' is-active' : ''}`}
             role="button"
@@ -161,7 +205,9 @@ export function FolderSheet({ folders, favCount, scope, total, onSelect, onClose
           </div>
 
           <div
-            className={`sheet-row is-pin${scope === '' ? ' is-active' : ''}`}
+            className={`sheet-row is-pin${scope === '' ? ' is-active' : ''}${
+              current === '' ? ' is-current' : ''
+            }`}
             role="button"
             tabIndex={0}
             onClick={() => onSelect('')}
@@ -175,6 +221,7 @@ export function FolderSheet({ folders, favCount, scope, total, onSelect, onClose
             <span className="tree-tog is-empty" />
             <FolderIcon size={16} />
             <span className="s-name">全部影像</span>
+            {current === '' && <span className="s-now">当前</span>}
             <span className="s-count">{total} 项</span>
           </div>
 
@@ -182,11 +229,15 @@ export function FolderSheet({ folders, favCount, scope, total, onSelect, onClose
             .filter((f) => !hidden.has(f.path))
             .map((f) => {
               const hasKids = kids.has(f.path)
-              const open = !collapsed.has(f.path)
+              const open = expanded.has(f.path)
+              const isCurrent = current != null && current !== '' && f.path === current
               return (
                 <div
                   key={f.path}
-                  className={`sheet-row${scope === f.path ? ' is-active' : ''}`}
+                  ref={isCurrent ? currentRef : undefined}
+                  className={`sheet-row${scope === f.path ? ' is-active' : ''}${
+                    isCurrent ? ' is-current' : ''
+                  }`}
                   role="button"
                   tabIndex={0}
                   onClick={() => onSelect(f.path)}
@@ -215,6 +266,7 @@ export function FolderSheet({ folders, favCount, scope, total, onSelect, onClose
                   <span className="s-indent" style={{ '--depth': f.depth } as CSSProperties} />
                   {f.locked ? <Lock size={16} /> : <FolderIcon size={16} />}
                   <span className="s-name">{f.name}</span>
+                  {isCurrent && <span className="s-now">当前</span>}
                   <span className="s-count">{f.locked ? '加密' : `${f.count} 项`}</span>
                 </div>
               )
