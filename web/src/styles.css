@@ -597,23 +597,52 @@ video {
   border-color: var(--line);
 }
 
-.sidebar-list {
+.sidebar-scroll {
+  position: relative;
   flex: 1;
+  min-height: 0;
+  overflow: visible;
+}
+
+/* the focus line the active thumbnail is parked on: a tick in the gutter */
+.sidebar-focus {
+  position: absolute;
+  left: -9px;
+  top: 42%;
+  width: 3px;
+  height: 30px;
+  margin-top: -15px;
+  border-radius: 3px;
+  background: var(--accent);
+  opacity: 0.85;
+  pointer-events: none;
+}
+
+.sidebar-list {
+  position: relative;
+  height: 100%;
   overflow-y: auto;
   display: flex;
   flex-direction: column;
   gap: 7px;
-  scrollbar-width: thin;
+  scrollbar-width: none;
   padding-right: 2px;
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 9%, #000 91%, transparent 100%);
+  mask-image: linear-gradient(to bottom, transparent 0, #000 9%, #000 91%, transparent 100%);
 }
 
 .sidebar-list::-webkit-scrollbar {
-  width: 5px;
+  display: none;
 }
 
-.sidebar-list::-webkit-scrollbar-thumb {
-  background: var(--line-strong);
-  border-radius: 99px;
+/* room above/below so the first and last thumb can reach the focus line */
+.sidebar-pad {
+  flex: 0 0 auto;
+  height: calc(42% - 92px);
+}
+
+.sidebar-pad:last-child {
+  height: calc(58% - 92px);
 }
 
 .thumb {
@@ -729,6 +758,28 @@ video {
   max-height: 84dvh;
 }
 
+/* Zoom layer: the whole card — frame, radius and shadow — scales as one unit.
+   The transform deliberately lives here and not on the media, so the photo is
+   never magnified "inside" a fixed frame. */
+.focus-zoom {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  height: 100%;
+  transform-origin: center center;
+  will-change: transform;
+  touch-action: none;
+  user-select: none;
+}
+
+.focus-zoom.is-zoomed {
+  cursor: grab;
+}
+
+.focus-zoom.is-zoomed:active {
+  cursor: grabbing;
+}
+
 .focus-card {
   position: relative;
   width: 100%;
@@ -739,17 +790,6 @@ video {
   box-shadow: var(--card-shadow);
   background: #0a0a0c;
   touch-action: none;
-  transform-origin: center center;
-  will-change: transform;
-  contain: paint;
-}
-
-.focus-card.is-zoomed {
-  cursor: grab;
-}
-
-.focus-card.is-zoomed:active {
-  cursor: grabbing;
 }
 
 .focus-placeholder {
@@ -789,27 +829,6 @@ video {
 }
 
 .focus-card.is-loaded .focus-media img {
-  opacity: 1;
-}
-
-.focus-zoom-hint {
-  position: absolute;
-  left: 50%;
-  bottom: 12px;
-  transform: translateX(-50%);
-  font-size: 10px;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-  color: rgba(255, 255, 255, 0.55);
-  background: rgba(0, 0, 0, 0.32);
-  padding: 4px 10px;
-  border-radius: 999px;
-  pointer-events: none;
-  opacity: 0;
-  transition: opacity 0.3s;
-}
-
-.focus-card.is-zoomed .focus-zoom-hint {
   opacity: 1;
 }
 

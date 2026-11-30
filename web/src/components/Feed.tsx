@@ -38,6 +38,8 @@ export function Feed({
 }: Props) {
   const ref = useRef<HTMLDivElement | null>(null)
   const raf = useRef(0)
+  const focusRef = useRef(focusId)
+  focusRef.current = focusId
 
   const handleScroll = useCallback(() => {
     if (raf.current) return
@@ -50,6 +52,53 @@ export function Feed({
       onActiveIndex(idx)
     })
   }, [items.length, onActiveIndex])
+
+  // Wheel paging: one gesture = exactly one page.
+  //
+  // Native wheel + mandatory snap makes a fast multi-notch spin scroll a few
+  // hundred pixels first and only then snap, which looks like the photo slides
+  // down and then the next one loads. Instead every tick is swallowed and the
+  // accumulated delta is turned into a single smooth page step, locked until the
+  // animation settles.
+  useEffect(() => {
+    const el = ref.current
+    if (!el) return
+    let acc = 0
+    let until = 0
+
+    const page = (dir: number) => {
+      const h = el.clientHeight || 1
+      const last = Math.max(0, Math.ceil((el.scrollHeight - h) / h))
+      const at = Math.round(el.scrollTop / h)
+      const next = Math.max(0, Math.min(last, at + dir))
+      if (next === at) return
+      until = performance.now() + 380
+      el.scrollTo({ top: next * h, behavior: 'smooth' })
+    }
+
+    const onWheel = (e: WheelEvent) => {
+      if (focusRef.current != null) return
+      if (e.ctrlKey || e.metaKey || e.shiftKey) return
+      e.preventDefault()
+      const now = performance.now()
+      if (now < until) {
+        acc = 0
+        return
+      }
+      const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? el.clientHeight : 1
+      const dy = e.deltaY * unit
+      if (!dy) return
+      if (Math.sign(dy) !== Math.sign(acc)) acc = 0
+      acc += dy
+      if (Math.abs(acc) < 50) return
+      const dir = acc > 0 ? 1 : -1
+      acc = 0
+      page(dir)
+    }
+
+    el.addEventListener('wheel', onWheel, { passive: false })
+    return () => el.removeEventListener('wheel', onWheel)
+  }, [])
 
   // reset to the first item whenever the query changes
   useEffect(() => {
