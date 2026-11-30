@@ -77,7 +77,17 @@ export interface AdminStatus {
   dataDir: string
   preloadCount: number
   defaultPassword: boolean
+  gate: { enabled: boolean; updatedAt: number }
 }
+
+/** Site-wide access password state. */
+export interface GateStatus {
+  required: boolean
+  passed: boolean
+}
+
+/** Fired when any request is rejected because the site password is missing. */
+export const GATE_EVENT = 'imagefeed:gate'
 
 export class ApiError extends Error {
   status: number
@@ -105,6 +115,10 @@ async function request<T>(url: string, init?: RequestInit): Promise<T> {
     } catch {
       /* ignore */
     }
+    // The password changed (or the pass was revoked): bounce back to the lock screen.
+    if (res.status === 401 && code === 'gate_required') {
+      window.dispatchEvent(new Event(GATE_EVENT))
+    }
     throw new ApiError(res.status, code, message)
   }
   if (res.status === 204) return undefined as T
@@ -122,6 +136,24 @@ export interface FeedParams {
 }
 
 export const api = {
+  gateStatus() {
+    return request<GateStatus>('/api/gate')
+  },
+  gateUnlock(password: string) {
+    return request<{ ok: boolean }>('/api/gate', {
+      method: 'POST',
+      body: JSON.stringify({ password }),
+    })
+  },
+  adminSetGate(password: string) {
+    return request<{ ok: boolean; enabled: boolean }>('/api/admin/gate', {
+      method: 'PUT',
+      body: JSON.stringify({ password }),
+    })
+  },
+  adminClearGate() {
+    return request<{ ok: boolean; enabled: boolean }>('/api/admin/gate', { method: 'DELETE' })
+  },
   feed(p: FeedParams) {
     const q = new URLSearchParams({
       scope: p.scope,

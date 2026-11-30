@@ -116,6 +116,7 @@ func (s *Server) handleAdminStatus(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 500, "query", err.Error())
 		return
 	}
+	gate := s.gate()
 	writeJSON(w, 200, map[string]any{
 		"index": map[string]any{
 			"state":      st.State,
@@ -134,6 +135,10 @@ func (s *Server) handleAdminStatus(w http.ResponseWriter, r *http.Request) {
 		"dataDir":         s.cfg.DataDir,
 		"preloadCount":    s.cfg.PreloadCount,
 		"defaultPassword": s.cfg.UsesDefaultPassword(),
+		"gate": map[string]any{
+			"enabled":   gate.Enabled,
+			"updatedAt": gate.UpdatedAt,
+		},
 	})
 }
 

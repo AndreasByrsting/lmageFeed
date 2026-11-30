@@ -1074,6 +1074,145 @@ video {
   color: #b23b25;
 }
 
+/* ============ site gate ============ */
+.gate {
+  position: fixed;
+  inset: 0;
+  z-index: 200;
+  display: grid;
+  place-items: center;
+  padding: 28px 20px calc(28px + env(safe-area-inset-bottom));
+  overflow-y: auto;
+  background: var(--stage-bg);
+  background-color: var(--bg);
+}
+
+.gate::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: radial-gradient(60% 46% at 50% 34%, var(--accent-soft) 0%, transparent 72%);
+}
+
+.gate-boot {
+  color: var(--faint);
+}
+
+.gate-card {
+  position: relative;
+  width: min(392px, 100%);
+  background: var(--panel-solid);
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  padding: 30px 28px 22px;
+  box-shadow: var(--shadow);
+}
+
+.gate-mark {
+  width: 42px;
+  height: 42px;
+  margin-bottom: 18px;
+  display: grid;
+  place-items: center;
+  border-radius: 13px;
+  background: var(--accent-soft);
+  border: 1px solid var(--accent-line);
+  color: var(--accent);
+}
+
+.gate-card .eyebrow {
+  font-size: 10.5px;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: var(--faint);
+  margin-bottom: 7px;
+}
+
+.gate-card h1 {
+  margin: 0 0 9px;
+  font-size: 22px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: var(--text);
+}
+
+.gate-sub {
+  margin: 0 0 20px;
+  font-size: 12.5px;
+  line-height: 1.65;
+  color: var(--muted);
+}
+
+.gate-card .field {
+  margin-bottom: 4px;
+}
+
+.gate-submit {
+  width: 100%;
+  height: 44px;
+  margin-top: 16px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.gate-foot {
+  margin-top: 18px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+  text-align: center;
+  font-size: 10px;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--faint);
+}
+
+.gate-form {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.gate-form input {
+  flex: 1 1 210px;
+  min-width: 0;
+  height: 38px;
+  padding: 0 12px;
+  font-size: 12.5px;
+  border-radius: 10px;
+  border: 1px solid var(--line-strong);
+  background: var(--seg-bg);
+  outline: none;
+  color: var(--text);
+  transition: border-color 0.18s, background 0.18s;
+}
+
+.gate-form input:focus {
+  border-color: var(--accent-line);
+  background: transparent;
+}
+
+.gate-form + .gate-hint {
+  margin-top: 14px;
+}
+
+.gate-hint {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 11px;
+  line-height: 1.55;
+  color: var(--faint);
+}
+
+@media (max-width: 560px) {
+  .gate-form input {
+    flex: 1 1 100%;
+  }
+}
+
 .sheet-backdrop {
   position: fixed;
   inset: 0;

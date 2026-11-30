@@ -38,6 +38,9 @@ export function Admin({ onExit, onRulesChanged, notify }: Props) {
   const [expanded, setExpanded] = useState<Set<string>>(new Set())
   // path whose rule editor is open
   const [openPath, setOpenPath] = useState<string | null>(null)
+  // site-wide access password draft
+  const [gateDraft, setGateDraft] = useState('')
+  const [gateBusy, setGateBusy] = useState(false)
 
   const load = useCallback(async () => {
     try {
@@ -160,6 +163,44 @@ export function Admin({ onExit, onRulesChanged, notify }: Props) {
     setDraft('')
   }
 
+  // Setting or replacing the site password never asks for the old one: the
+  // admin session is proof enough, and a change revokes every visitor pass.
+  const saveGate = async () => {
+    if (!gateDraft.trim()) {
+      notify('请输入新的访问密码')
+      return
+    }
+    if ([...gateDraft].length < 4) {
+      notify('访问密码至少 4 位')
+      return
+    }
+    setGateBusy(true)
+    try {
+      await api.adminSetGate(gateDraft)
+      const had = status?.gate.enabled ?? false
+      setGateDraft('')
+      await load()
+      notify(had ? '访问密码已更新，访客需要重新输入' : '访问密码已开启')
+    } catch (err) {
+      notify(err instanceof Error ? err.message : '保存失败')
+    } finally {
+      setGateBusy(false)
+    }
+  }
+
+  const clearGate = async () => {
+    setGateBusy(true)
+    try {
+      await api.adminClearGate()
+      await load()
+      notify('访问密码已关闭，站点恢复公开访问')
+    } catch (err) {
+      notify(err instanceof Error ? err.message : '操作失败')
+    } finally {
+      setGateBusy(false)
+    }
+  }
+
   const rescan = async () => {
     setRescanning(true)
     try {
@@ -275,6 +316,58 @@ export function Admin({ onExit, onRulesChanged, notify }: Props) {
               {idx.errors > 0 ? ` · 错误 ${idx.errors}` : ''}
             </div>
           )}
+        </div>
+
+        <div className="card">
+          <div className="card-head">
+            <div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                <h3>访问密码</h3>
+                <span className="state-pill">
+                  <span className={`state-dot${status?.gate.enabled ? ' is-ready' : ''}`} />
+                  {status?.gate.enabled ? '已开启' : '未开启'}
+                </span>
+              </div>
+              <div className="sub">
+                开启后访客必须先输入访问密码才能浏览 · 随时可改，无需旧密码
+              </div>
+            </div>
+          </div>
+
+          <div className="gate-form">
+            <input
+              type="password"
+              value={gateDraft}
+              autoComplete="new-password"
+              placeholder={status?.gate.enabled ? '输入新的访问密码' : '设置访问密码（至少 4 位）'}
+              onChange={(e) => setGateDraft(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') void saveGate()
+              }}
+            />
+            <button className="mini-btn is-accent" onClick={() => void saveGate()} disabled={gateBusy}>
+              {gateBusy ? <Spinner size={13} /> : status?.gate.enabled ? '更新密码' : '开启保护'}
+            </button>
+            {status?.gate.enabled && (
+              <button className="mini-btn" onClick={() => void clearGate()} disabled={gateBusy}>
+                关闭保护
+              </button>
+            )}
+          </div>
+
+          <div className="gate-hint">
+            <span>
+              {status?.gate.enabled
+                ? `全站访问已加密 · 更新于 ${new Date((status.gate.updatedAt || 0) * 1000).toLocaleString('zh-CN', {
+                    month: 'numeric',
+                    day: 'numeric',
+                    hour: '2-digit',
+                    minute: '2-digit',
+                  })}`
+                : '站点当前公开访问，任何拿到地址的人都能浏览影像'}
+            </span>
+            {status?.gate.enabled && <span>忘记密码时，仍可用 ADMIN_PASSWORD 登录后台重置</span>}
+          </div>
         </div>
 
         <div className="card">

@@ -48,6 +48,7 @@ CREATE TABLE IF NOT EXISTS session (
   token        TEXT PRIMARY KEY,
   kind         TEXT    NOT NULL DEFAULT 'user',
   unlock_paths TEXT    NOT NULL DEFAULT '',
+  gate         INTEGER NOT NULL DEFAULT 0,
   created_at   INTEGER NOT NULL DEFAULT 0,
   expires_at   INTEGER NOT NULL DEFAULT 0
 );
@@ -55,6 +56,12 @@ CREATE TABLE IF NOT EXISTS session (
 CREATE TABLE IF NOT EXISTS favorite (
   media_id   INTEGER PRIMARY KEY,
   created_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS setting (
+  key        TEXT PRIMARY KEY,
+  value      TEXT    NOT NULL DEFAULT '',
+  updated_at INTEGER NOT NULL DEFAULT 0
 );
 `
 
@@ -73,6 +80,12 @@ func Open(path string) (*Store, error) {
 	if _, err := write.Exec(schema); err != nil {
 		write.Close()
 		return nil, fmt.Errorf("schema: %w", err)
+	}
+	// Older databases predate the site gate: keep them usable by adding the
+	// column in place instead of demanding a fresh volume.
+	if err := ensureColumn(write, "session", "gate", "INTEGER NOT NULL DEFAULT 0"); err != nil {
+		write.Close()
+		return nil, err
 	}
 
 	read, err := sql.Open("sqlite", dsn(path))
@@ -93,6 +106,38 @@ func (s *Store) Close() {
 	if s.Write != nil {
 		s.Write.Close()
 	}
+}
+
+// ensureColumn adds a column when an existing table was created without it.
+func ensureColumn(db *sql.DB, table, column, decl string) error {
+	rows, err := db.Query("PRAGMA table_info(" + table + ")")
+	if err != nil {
+		return fmt.Errorf("table_info %s: %w", table, err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var (
+			cid     int
+			name    string
+			ctype   string
+			notnull int
+			dflt    sql.NullString
+			pk      int
+		)
+		if err := rows.Scan(&cid, &name, &ctype, &notnull, &dflt, &pk); err != nil {
+			return err
+		}
+		if name == column {
+			return nil
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	if _, err := db.Exec(fmt.Sprintf("ALTER TABLE %s ADD COLUMN %s %s", table, column, decl)); err != nil {
+		return fmt.Errorf("add column %s.%s: %w", table, column, err)
+	}
+	return nil
 }
 
 // Now returns the unix timestamp used for every time column.

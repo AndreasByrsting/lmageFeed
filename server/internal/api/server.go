@@ -31,6 +31,10 @@ type Server struct {
 	ruleMu  sync.Mutex
 	ruleAt  time.Time
 	ruleSet *store.RuleSet
+
+	gateMu  sync.Mutex
+	gateAt  time.Time
+	gateVal store.Gate
 }
 
 func NewServer(cfg config.Config, st *store.Store, ix *indexer.Indexer, th *thumbs.Generator, static fs.FS) *Server {
@@ -45,27 +49,39 @@ func (s *Server) Router() http.Handler {
 	r.Use(s.logRequests)
 
 	r.Route("/api", func(api chi.Router) {
-		api.Get("/feed", s.handleFeed)
-		api.Get("/folders", s.handleFolders)
-		api.Get("/index-status", s.handleIndexStatus)
-		api.Get("/media/{id}", s.handleMedia)
-		api.Get("/thumb/{id}", s.handleThumb)
-		api.Get("/me", s.handleMe)
-
-		api.Post("/unlock", s.handleUnlock)
-
-		api.Get("/favorites", s.handleFavorites)
-		api.Post("/favorite/{id}", s.handleFavoriteOn)
-		api.Delete("/favorite/{id}", s.handleFavoriteOff)
-
+		// The gate itself must stay reachable while the library is closed, and
+		// admin login doubles as the recovery path if the site password is lost.
+		api.Get("/gate", s.handleGateStatus)
+		api.Post("/gate", s.handleGateUnlock)
 		api.Post("/admin/login", s.handleAdminLogin)
-		api.Post("/admin/logout", s.handleAdminLogout)
-		api.Get("/admin/rules", s.adminOnly(s.handleGetRules))
-		api.Put("/admin/rules", s.adminOnly(s.handlePutRule))
-		api.Delete("/admin/rules", s.adminOnly(s.handleDeleteRule))
-		api.Post("/admin/rescan", s.adminOnly(s.handleRescan))
-		api.Get("/admin/status", s.adminOnly(s.handleAdminStatus))
-		api.Get("/admin/folders", s.adminOnly(s.handleAdminFolders))
+
+		api.Group(func(priv chi.Router) {
+			priv.Use(s.gateGuard)
+
+			priv.Get("/feed", s.handleFeed)
+			priv.Get("/folders", s.handleFolders)
+			priv.Get("/index-status", s.handleIndexStatus)
+			priv.Get("/media/{id}", s.handleMedia)
+			priv.Get("/thumb/{id}", s.handleThumb)
+			priv.Get("/me", s.handleMe)
+
+			priv.Post("/unlock", s.handleUnlock)
+
+			priv.Get("/favorites", s.handleFavorites)
+			priv.Post("/favorite/{id}", s.handleFavoriteOn)
+			priv.Delete("/favorite/{id}", s.handleFavoriteOff)
+
+			priv.Post("/admin/logout", s.handleAdminLogout)
+			priv.Get("/admin/rules", s.adminOnly(s.handleGetRules))
+			priv.Put("/admin/rules", s.adminOnly(s.handlePutRule))
+			priv.Delete("/admin/rules", s.adminOnly(s.handleDeleteRule))
+			priv.Post("/admin/rescan", s.adminOnly(s.handleRescan))
+			priv.Get("/admin/status", s.adminOnly(s.handleAdminStatus))
+			priv.Get("/admin/folders", s.adminOnly(s.handleAdminFolders))
+			priv.Get("/admin/gate", s.adminOnly(s.handleAdminGate))
+			priv.Put("/admin/gate", s.adminOnly(s.handleAdminSetGate))
+			priv.Delete("/admin/gate", s.adminOnly(s.handleAdminClearGate))
+		})
 	})
 
 	r.Handle("/*", http.HandlerFunc(s.serveSPA))
@@ -152,4 +168,27 @@ func (s *Server) invalidateRules() {
 	s.ruleMu.Lock()
 	s.ruleSet = nil
 	s.ruleMu.Unlock()
+}
+
+// gate returns the current site password policy, memoised briefly because every
+// media request passes through the guard.
+func (s *Server) gate() store.Gate {
+	s.gateMu.Lock()
+	defer s.gateMu.Unlock()
+	if !s.gateAt.IsZero() && time.Since(s.gateAt) < 2*time.Second {
+		return s.gateVal
+	}
+	g, err := s.st.Gate()
+	if err != nil {
+		return s.gateVal
+	}
+	s.gateVal = g
+	s.gateAt = time.Now()
+	return g
+}
+
+func (s *Server) invalidateGate() {
+	s.gateMu.Lock()
+	s.gateAt = time.Time{}
+	s.gateMu.Unlock()
 }

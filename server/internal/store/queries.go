@@ -257,6 +257,8 @@ type Session struct {
 	Token   string
 	Kind    string
 	Unlocks []string
+	// Gate reports whether this session already cleared the site password.
+	Gate    bool
 	Expires int64
 }
 
@@ -277,7 +279,9 @@ func (s *Store) GetSession(token string) (Session, bool) {
 	}
 	var sess Session
 	var unlocks string
-	err := s.Read.QueryRow(`SELECT token, kind, unlock_paths, expires_at FROM session WHERE token = ?`, token).Scan(&sess.Token, &sess.Kind, &unlocks, &sess.Expires)
+	var gate int
+	err := s.Read.QueryRow(`SELECT token, kind, unlock_paths, gate, expires_at FROM session WHERE token = ?`, token).
+		Scan(&sess.Token, &sess.Kind, &unlocks, &gate, &sess.Expires)
 	if err != nil {
 		return Session{}, false
 	}
@@ -285,6 +289,7 @@ func (s *Store) GetSession(token string) (Session, bool) {
 		s.DeleteSession(token)
 		return Session{}, false
 	}
+	sess.Gate = gate != 0
 	for _, p := range strings.Split(unlocks, "\n") {
 		if p != "" {
 			sess.Unlocks = append(sess.Unlocks, p)
@@ -311,6 +316,12 @@ func (s *Store) AddUnlock(token, relPath string) error {
 
 func (s *Store) SetSessionKind(token, kind string) error {
 	_, err := s.Write.Exec(`UPDATE session SET kind = ? WHERE token = ?`, kind, token)
+	return err
+}
+
+// PassGate marks the session as having cleared the site access password.
+func (s *Store) PassGate(token string) error {
+	_, err := s.Write.Exec(`UPDATE session SET gate = 1 WHERE token = ?`, token)
 	return err
 }
 

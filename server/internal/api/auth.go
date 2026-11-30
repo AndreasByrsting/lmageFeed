@@ -137,20 +137,32 @@ func (s *Server) handleAdminLogin(w http.ResponseWriter, r *http.Request) {
 			writeError(w, 500, "session", "无法升级会话")
 			return
 		}
+		// Knowing ADMIN_PASSWORD also clears the site gate, so the owner can
+		// always get back in after changing or forgetting the access password.
+		_ = s.st.PassGate(sess.Token)
 	} else {
 		created, err := s.st.CreateSession("admin", sessionTTL)
 		if err != nil {
 			writeError(w, 500, "session", "无法建立会话")
 			return
 		}
+		_ = s.st.PassGate(created.Token)
 		s.setSessionCookie(w, r, created.Token)
 	}
 	writeJSON(w, 200, map[string]any{"ok": true})
 }
 
 func (s *Server) handleAdminLogout(w http.ResponseWriter, r *http.Request) {
-	if c, err := r.Cookie(cookieName); err == nil {
-		s.st.DeleteSession(c.Value)
+	if sess, ok := s.current(r); ok {
+		if sess.Kind == "admin" {
+			// Leaving the console keeps the visitor session (and its gate pass):
+			// the browser should not demand the access password again.
+			if err := s.st.SetSessionKind(sess.Token, "user"); err == nil {
+				writeJSON(w, 200, map[string]any{"ok": true})
+				return
+			}
+		}
+		s.st.DeleteSession(sess.Token)
 	}
 	s.clearSessionCookie(w)
 	writeJSON(w, 200, map[string]any{"ok": true})

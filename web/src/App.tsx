@@ -1,14 +1,16 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { AnimatePresence } from 'framer-motion'
-import { api, isFavScope, mediaURL } from './api'
+import { GATE_EVENT, api, isFavScope, mediaURL } from './api'
 import type { Folder, IndexStatus, MediaItem } from './api'
 import { useTheme } from './theme'
+import type { ThemeMode } from './theme'
 import { useFeed } from './useFeed'
 import { Admin } from './components/Admin'
 import { Controls, FolderSheet } from './components/Controls'
 import { PasswordDialog } from './components/Dialogs'
 import { Feed } from './components/Feed'
 import { FocusView } from './components/FocusView'
+import { GateScreen } from './components/Gate'
 import { Sidebar } from './components/Sidebar'
 import { TopBar } from './components/TopBar'
 import { Github, Panel, Spinner } from './icons'
@@ -16,8 +18,61 @@ import { Github, Panel, Spinner } from './icons'
 const randomSeed = () => Math.floor(Math.random() * 2_000_000_000)
 const DEFAULT_PRELOAD = 3
 
+type GateState = 'checking' | 'locked' | 'open'
+
+/**
+ * The site password sits in front of everything: the feed only mounts once the
+ * backend says this browser is allowed in.
+ */
 export default function App() {
   const { mode, cycle } = useTheme()
+  const [gate, setGate] = useState<GateState>('checking')
+
+  useEffect(() => {
+    let alive = true
+    api
+      .gateStatus()
+      .then((s) => {
+        if (alive) setGate(s.required && !s.passed ? 'locked' : 'open')
+      })
+      .catch(() => {
+        // Backend unreachable: let the stream surface its own error banner.
+        if (alive) setGate('open')
+      })
+    return () => {
+      alive = false
+    }
+  }, [])
+
+  // Any request rejected for a missing gate pass (e.g. the owner changed the
+  // password in another tab) sends the visitor back to the lock screen.
+  useEffect(() => {
+    const lock = () => setGate('locked')
+    window.addEventListener(GATE_EVENT, lock)
+    return () => window.removeEventListener(GATE_EVENT, lock)
+  }, [])
+
+  if (gate === 'checking') {
+    return (
+      <div className="gate gate-boot">
+        <Spinner size={22} />
+      </div>
+    )
+  }
+
+  if (gate === 'locked') {
+    return <GateScreen onPass={() => setGate('open')} />
+  }
+
+  return <Stream mode={mode} onTheme={cycle} />
+}
+
+interface StreamProps {
+  mode: ThemeMode
+  onTheme: () => void
+}
+
+function Stream({ mode, onTheme }: StreamProps) {
   const [collapsed, setCollapsed] = useState(false)
   const [scope, setScope] = useState('')
   const [order, setOrder] = useState<'name' | 'random'>('name')
@@ -255,7 +310,7 @@ export default function App() {
           <i style={{ width: `${progress}%` }} />
         </div>
 
-        <TopBar mode={mode} onTheme={cycle} onAdmin={() => void openAdmin()} count={feed.total} />
+        <TopBar mode={mode} onTheme={onTheme} onAdmin={() => void openAdmin()} count={feed.total} />
 
         {collapsed && (
           <button
