@@ -90,7 +90,9 @@ export function Feed({
       if (!dy) return
       if (Math.sign(dy) !== Math.sign(acc)) acc = 0
       acc += dy
-      if (Math.abs(acc) < 50) return
+      // 36px ≈ one Firefox wheel line-step (deltaMode 1 → 3 lines) and well
+      // under one Chrome notch (100), so a single notch always advances a page.
+      if (Math.abs(acc) < 36) return
       const dir = acc > 0 ? 1 : -1
       acc = 0
       page(dir)
