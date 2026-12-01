@@ -1,13 +1,43 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { CSSProperties } from 'react'
 import { ApiError, api } from '../api'
 import type { AdminFolder, AdminStatus } from '../api'
-import { ArrowLeft, ChevronDown, EyeOff, FolderIcon, Key, Lock, Refresh, Spinner } from '../icons'
+import { ArrowLeft, ChevronDown, Clock, EyeOff, FolderIcon, Key, Lock, Refresh, Spinner } from '../icons'
 
 interface Props {
   onExit: () => void
   onRulesChanged: () => void
   notify: (message: string) => void
+}
+
+const CRON_PRESETS: { cron: string; label: string }[] = [
+  { cron: '0 1 * * *', label: '每天 01:00' },
+  { cron: '0 */6 * * *', label: '每 6 小时' },
+  { cron: '*/30 * * * *', label: '每 30 分钟' },
+  { cron: '0 3 * * 1', label: '每周一 03:00' },
+]
+
+/** Human friendly "when" label for a unix timestamp in seconds. */
+function whenLabel(ts: number) {
+  if (!ts) return '—'
+  const d = new Date(ts * 1000)
+  const mins = Math.round((ts * 1000 - Date.now()) / 60000)
+  let rel = '即将执行'
+  if (mins >= 60 * 24 * 2) rel = `${Math.round(mins / 1440)} 天后`
+  else if (mins >= 60) rel = `${Math.round(mins / 60)} 小时后`
+  else if (mins >= 1) rel = `${mins} 分钟后`
+  const abs = d.toLocaleString('zh-CN', {
+    month: 'numeric',
+    day: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  })
+  return `${abs} · ${rel}`
+}
+
+function stampLabel(ts: number) {
+  if (!ts) return '尚未触发'
+  return new Date(ts * 1000).toLocaleString('zh-CN')
 }
 
 function stateLabel(state: string) {
@@ -41,6 +71,13 @@ export function Admin({ onExit, onRulesChanged, notify }: Props) {
   // site-wide access password draft
   const [gateDraft, setGateDraft] = useState('')
   const [gateBusy, setGateBusy] = useState(false)
+  // cron schedule draft, seeded once from the server payload
+  const [cronDraft, setCronDraft] = useState('')
+  const [schedOn, setSchedOn] = useState(true)
+  const [schedBusy, setSchedBusy] = useState(false)
+  const [schedSeeded, setSchedSeeded] = useState(false)
+  // monotonically increasing id so a slow response cannot overwrite a newer one
+  const schedSeq = useRef(0)
 
   const load = useCallback(async () => {
     try {
@@ -63,6 +100,14 @@ export function Admin({ onExit, onRulesChanged, notify }: Props) {
   useEffect(() => {
     void load()
   }, [load])
+
+  // Seed the cron editor once; later polls must not clobber unsaved typing.
+  useEffect(() => {
+    if (!status || schedSeeded) return
+    setCronDraft(status.schedule.cron)
+    setSchedOn(status.schedule.enabled)
+    setSchedSeeded(true)
+  }, [status, schedSeeded])
 
   const tree = useMemo(() => {
     const parentOf = (p: string) => {
@@ -201,6 +246,38 @@ export function Admin({ onExit, onRulesChanged, notify }: Props) {
     }
   }
 
+  // Saving the cron policy never asks for an old value: the admin session is
+  // proof enough. The switch saves immediately, the input saves on Enter, and
+  // presets pass their expression explicitly because state updates are async.
+  const saveSchedule = async (enabled: boolean = schedOn, override?: string) => {
+    const cron = (override ?? cronDraft).trim()
+    if (!cron) {
+      notify('请输入 cron 表达式')
+      return
+    }
+    const seq = ++schedSeq.current
+    setSchedBusy(true)
+    try {
+      const next = await api.setSchedule(cron, enabled)
+      // A newer click already won the race; drop this stale response.
+      if (seq !== schedSeq.current) return
+      setCronDraft(next.cron)
+      setSchedOn(next.enabled)
+      setStatus((prev) => (prev ? { ...prev, schedule: next } : prev))
+      notify(
+        next.enabled
+          ? next.nextRun
+            ? `定时扫描已保存 · 下次 ${whenLabel(next.nextRun)}`
+            : '定时扫描已保存'
+          : '定时扫描已关闭',
+      )
+    } catch (err) {
+      notify(err instanceof Error ? err.message : '保存失败')
+    } finally {
+      setSchedBusy(false)
+    }
+  }
+
   const rescan = async () => {
     setRescanning(true)
     try {
@@ -216,6 +293,7 @@ export function Admin({ onExit, onRulesChanged, notify }: Props) {
   }
 
   const idx = status?.index
+  const sched = status?.schedule
   const percent = idx && idx.total > 0 ? Math.min(100, Math.round((idx.scanned / idx.total) * 100)) : 0
 
   return (
@@ -316,6 +394,90 @@ export function Admin({ onExit, onRulesChanged, notify }: Props) {
               {idx.errors > 0 ? ` · 错误 ${idx.errors}` : ''}
             </div>
           )}
+        </div>
+
+        <div className="card">
+          <div className="card-head">
+            <div style={{ minWidth: 0 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                <h3>定时扫描</h3>
+                <span className="state-pill">
+                  <span
+                    className={`state-dot${
+                      sched && sched.enabled && sched.valid ? ' is-ready' : ''
+                    }`}
+                  />
+                  {!sched ? '—' : !sched.enabled ? '已关闭' : sched.valid ? '已启用' : '表达式有误'}
+                </span>
+              </div>
+              <div className="sub">
+                按 cron 表达式自动重扫媒体目录 · 五段：<code>分 时 日 月 周</code>
+              </div>
+            </div>
+            <label className="switch sched-switch">
+              <input
+                type="checkbox"
+                checked={schedOn}
+                disabled={schedBusy || !sched}
+                onChange={(e) => void saveSchedule(e.target.checked)}
+              />
+              启用
+            </label>
+          </div>
+
+          <div className="gate-form">
+            <input
+              className="cron-input"
+              value={cronDraft}
+              spellCheck={false}
+              autoComplete="off"
+              placeholder="0 1 * * *"
+              onChange={(e) => setCronDraft(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') void saveSchedule()
+              }}
+            />
+            <button className="mini-btn is-accent" onClick={() => void saveSchedule()} disabled={schedBusy}>
+              {schedBusy ? <Spinner size={13} /> : '保存'}
+            </button>
+            <button className="mini-btn" onClick={() => void rescan()} disabled={rescanning || idx?.state === 'scanning'}>
+              <Refresh size={13} />
+              <span style={{ marginLeft: 6 }}>立即扫描</span>
+            </button>
+          </div>
+
+          <div className="cron-presets">
+            {CRON_PRESETS.map((p) => (
+              <button
+                key={p.cron}
+                className={`cron-chip${cronDraft.trim() === p.cron ? ' is-on' : ''}`}
+                title={p.cron}
+                onClick={() => {
+                  setCronDraft(p.cron)
+                  void saveSchedule(schedOn, p.cron)
+                }}
+              >
+                {p.label}
+              </button>
+            ))}
+          </div>
+
+          <div className="gate-hint">
+            {sched && !sched.valid ? (
+              <span className="cron-error">表达式无法解析：{sched.error || '请检查字段'}</span>
+            ) : (
+              <span>
+                {sched?.enabled
+                  ? `下次执行 ${whenLabel(sched.nextRun)}`
+                  : '定时扫描已关闭，只能手动重新扫描'}
+              </span>
+            )}
+            <span>
+              上次触发 {stampLabel(sched?.lastRun ?? 0)}
+              {sched?.running ? ' · 扫描进行中' : ''}
+            </span>
+            <span>改完立即生效，无需重启容器 · 时间以容器时区为准</span>
+          </div>
         </div>
 
         <div className="card">

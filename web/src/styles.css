@@ -1194,6 +1194,12 @@ video {
   background: transparent;
 }
 
+/* keep the inline action buttons the same height as the input next to them */
+.gate-form .mini-btn {
+  height: 38px;
+  padding: 0 14px;
+}
+
 .gate-form + .gate-hint {
   margin-top: 14px;
 }
@@ -1210,6 +1216,74 @@ video {
 @media (max-width: 560px) {
   .gate-form input {
     flex: 1 1 100%;
+  }
+}
+
+/* ---------- cron schedule card ---------- */
+
+.card-head .sub code {
+  white-space: nowrap;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 10.5px;
+  color: var(--text-dim);
+}
+
+.sched-switch {
+  margin-left: auto;
+}
+
+.gate-form input.cron-input {
+  flex: 0 1 240px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  letter-spacing: 0.04em;
+}
+
+.cron-presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 10px;
+}
+
+.cron-chip {
+  height: 26px;
+  padding: 0 10px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--seg-bg);
+  color: var(--text-dim);
+  font-size: 11px;
+  cursor: pointer;
+  transition: border-color 0.16s, color 0.16s, background 0.16s;
+}
+
+.cron-chip:hover {
+  border-color: var(--line-strong);
+  color: var(--text);
+}
+
+.cron-chip.is-on {
+  border-color: var(--accent-line);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.cron-error {
+  color: var(--danger, #e0616a);
+}
+
+.gate-form + .cron-presets + .gate-hint {
+  margin-top: 14px;
+}
+
+@media (max-width: 560px) {
+  .gate-form input.cron-input {
+    flex: 1 1 100%;
+  }
+
+  /* the toggle wraps onto its own line, keep it flush left with the card body */
+  .sched-switch {
+    margin-left: 0;
   }
 }
 

@@ -16,6 +16,7 @@ import (
 
 	"imagefeed/internal/config"
 	"imagefeed/internal/indexer"
+	"imagefeed/internal/scheduler"
 	"imagefeed/internal/store"
 	"imagefeed/internal/thumbs"
 )
@@ -26,6 +27,7 @@ type Server struct {
 	st     *store.Store
 	ix     *indexer.Indexer
 	thumbs *thumbs.Generator
+	sched  *scheduler.Scheduler
 	static fs.FS
 
 	ruleMu  sync.Mutex
@@ -37,8 +39,8 @@ type Server struct {
 	gateVal store.Gate
 }
 
-func NewServer(cfg config.Config, st *store.Store, ix *indexer.Indexer, th *thumbs.Generator, static fs.FS) *Server {
-	return &Server{cfg: cfg, st: st, ix: ix, thumbs: th, static: static}
+func NewServer(cfg config.Config, st *store.Store, ix *indexer.Indexer, th *thumbs.Generator, sc *scheduler.Scheduler, static fs.FS) *Server {
+	return &Server{cfg: cfg, st: st, ix: ix, thumbs: th, sched: sc, static: static}
 }
 
 // Router builds the full chi tree, API first then SPA fallback.
@@ -81,6 +83,8 @@ func (s *Server) Router() http.Handler {
 			priv.Get("/admin/gate", s.adminOnly(s.handleAdminGate))
 			priv.Put("/admin/gate", s.adminOnly(s.handleAdminSetGate))
 			priv.Delete("/admin/gate", s.adminOnly(s.handleAdminClearGate))
+			priv.Get("/admin/schedule", s.adminOnly(s.handleGetSchedule))
+			priv.Put("/admin/schedule", s.adminOnly(s.handlePutSchedule))
 		})
 	})
 

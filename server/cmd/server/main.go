@@ -6,6 +6,7 @@ import (
 	"imagefeed/internal/api"
 	"imagefeed/internal/config"
 	"imagefeed/internal/indexer"
+	"imagefeed/internal/scheduler"
 	"imagefeed/internal/store"
 	"imagefeed/internal/thumbs"
 	"imagefeed/internal/web"
@@ -40,10 +41,13 @@ func main() {
 	ix := indexer.New(st, cfg.MediaRoot)
 	ix.Start(ctx)
 
+	sc := scheduler.New(st, ix)
+	sc.Start(ctx)
+
 	th := thumbs.New(st, cfg.MediaRoot, cfg.DataDir)
 	th.Start(ctx, 2)
 
-	srv := api.NewServer(cfg, st, ix, th, web.Dist())
+	srv := api.NewServer(cfg, st, ix, th, sc, web.Dist())
 	httpSrv := &http.Server{
 		Addr:              ":" + cfg.Port,
 		Handler:           srv.Router(),

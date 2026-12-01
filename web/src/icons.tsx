@@ -34,6 +34,14 @@ export const Auto = (p: P) => (
   </svg>
 )
 
+export const Clock = (p: P) => (
+  <svg {...base(p)}>
+    <circle cx="12" cy="12" r="8.4" />
+    <path d="M12 7.4V12l3.2 1.9" />
+    <path d="M12 3.6v1.2M20.4 12h-1.2M12 20.4v-1.2M3.6 12h1.2" />
+  </svg>
+)
+
 export const Gear = (p: P) => (
   <svg {...base(p)}>
     <circle cx="12" cy="12" r="3" />

@@ -117,8 +117,7 @@ func (s *Server) handleAdminStatus(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	gate := s.gate()
-	writeJSON(w, 200, map[string]any{
-		"index": map[string]any{
+	writeJSON(w, 200, map[string]any{		"index": map[string]any{
 			"state":      st.State,
 			"total":      st.Total,
 			"scanned":    st.Scanned,
@@ -139,6 +138,7 @@ func (s *Server) handleAdminStatus(w http.ResponseWriter, r *http.Request) {
 			"enabled":   gate.Enabled,
 			"updatedAt": gate.UpdatedAt,
 		},
+		"schedule": s.sched.Status(),
 	})
 }
 

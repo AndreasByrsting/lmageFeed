@@ -78,6 +78,18 @@ export interface AdminStatus {
   preloadCount: number
   defaultPassword: boolean
   gate: { enabled: boolean; updatedAt: number }
+  schedule: ScheduleStatus
+}
+
+/** Recurring full scan policy driven by a cron expression. */
+export interface ScheduleStatus {
+  cron: string
+  enabled: boolean
+  valid: boolean
+  error?: string
+  nextRun: number
+  lastRun: number
+  running: boolean
 }
 
 /** Site-wide access password state. */
@@ -153,6 +165,12 @@ export const api = {
   },
   adminClearGate() {
     return request<{ ok: boolean; enabled: boolean }>('/api/admin/gate', { method: 'DELETE' })
+  },
+  setSchedule(cron: string, enabled: boolean) {
+    return request<ScheduleStatus>('/api/admin/schedule', {
+      method: 'PUT',
+      body: JSON.stringify({ cron, enabled }),
+    })
   },
   feed(p: FeedParams) {
     const q = new URLSearchParams({
