@@ -260,6 +260,7 @@ func (ix *Indexer) Scan(ctx context.Context) {
 			missing = append(missing, e.ID)
 		}
 	}
+	flagged := make([]int64, 0, len(missing))
 	for i := 0; i < len(missing); i += 500 {
 		end := i + 500
 		if end > len(missing) {
@@ -270,9 +271,12 @@ func (ix *Indexer) Scan(ctx context.Context) {
 			log.Printf("[index] mark deleted failed: %v", err)
 			continue
 		}
-		if ix.OnRemoved != nil {
-			ix.OnRemoved(missing[i:end])
-		}
+		flagged = append(flagged, missing[i:end]...)
+	}
+	// One call for the whole pass: the callback walks the thumbnail directory,
+	// so calling it per 500-row chunk would re-scan it many times over.
+	if len(flagged) > 0 && ix.OnRemoved != nil {
+		ix.OnRemoved(flagged)
 	}
 
 	if walkErr != nil && ctx.Err() != nil {
