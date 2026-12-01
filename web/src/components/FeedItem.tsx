@@ -1,6 +1,5 @@
 import { memo, useEffect, useRef, useState } from 'react'
 import type { CSSProperties } from 'react'
-import { motion } from 'framer-motion'
 import { mediaURL, thumbURL } from '../api'
 import type { MediaItem } from '../api'
 import { Heart, Play } from '../icons'
@@ -70,11 +69,9 @@ function FeedItemBase({
         <RetryImage src={thumbURL(item.id, item.mtime)} alt="" aria-hidden="true" />
       </div>
 
-      <motion.div
-        layoutId={`media-${item.id}`}
+      <div
         className={`feed-media${hidden ? ' is-hidden' : ''}`}
         style={style as any}
-        transition={{ type: 'spring', stiffness: 380, damping: 38, mass: 0.8 }}
         onClick={() => onOpen(item.id)}
       >
         {loaded ? (
@@ -110,7 +107,7 @@ function FeedItemBase({
         ) : (
           <div className="media-skeleton" />
         )}
-      </motion.div>
+      </div>
 
       {active && (
         <div className={`feed-caption${hidden ? ' is-hidden' : ''}`}>

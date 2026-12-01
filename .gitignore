@@ -13,6 +13,7 @@ server/internal/web/dist/assets/
 .thumbs/
 .shots/
 .tools/
+.tmp-smoke/
 .testdata*/
 .emptymedia/
 .emptydata/

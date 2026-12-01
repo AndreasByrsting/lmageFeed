@@ -282,6 +282,21 @@ video {
   white-space: nowrap;
 }
 
+/* A pass that has not reported progress for a while: say so instead of showing
+   a bar that silently refuses to move. */
+.index-banner.is-stalled {
+  border-color: var(--accent-line);
+  color: var(--text);
+}
+
+.index-idle {
+  color: var(--faint);
+}
+
+.index-banner.is-stalled .index-idle {
+  color: var(--accent);
+}
+
 /* ============ feed ============ */
 .feed {
   position: relative;
@@ -731,41 +746,30 @@ video {
   }
 }
 
-/* ============ focus ============ */
+/* ============ focus (full-screen viewer) ============ */
+/* Photo viewers stay dark in both themes: a bright surround fights the picture
+   and the chrome needs light text on top of any image. */
 .focus {
   position: fixed;
   inset: 0;
   z-index: 60;
-  display: grid;
-  place-items: center;
+  --focus-fg: #f4f4f6;
+  --focus-dim: rgba(244, 244, 246, 0.64);
+  --focus-faint: rgba(244, 244, 246, 0.42);
+  background: rgba(8, 8, 10, 0.955);
+  backdrop-filter: blur(22px) saturate(1.1);
+  -webkit-backdrop-filter: blur(22px) saturate(1.1);
   overscroll-behavior: contain;
   touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
 }
 
-.focus-mask {
+/* The zoom layer is the whole screen. The photo is contained inside it, so
+   scaling this box magnifies the picture itself rather than a frame around it. */
+.focus-zoom {
   position: absolute;
   inset: 0;
-  background: var(--mask);
-  backdrop-filter: blur(12px) saturate(1.15);
-  -webkit-backdrop-filter: blur(12px) saturate(1.15);
-}
-
-.focus-shell {
-  position: relative;
-  z-index: 1;
-  width: min(92vw, calc(84dvh * var(--ar, 1)));
-  aspect-ratio: var(--ar, 1);
-  max-height: 84dvh;
-}
-
-/* Zoom layer: the whole card — frame, radius and shadow — scales as one unit.
-   The transform deliberately lives here and not on the media, so the photo is
-   never magnified "inside" a fixed frame. */
-.focus-zoom {
-  position: relative;
-  z-index: 1;
-  width: 100%;
-  height: 100%;
   transform-origin: center center;
   will-change: transform;
   touch-action: none;
@@ -780,27 +784,16 @@ video {
   cursor: grabbing;
 }
 
-.focus-card {
-  position: relative;
-  width: 100%;
-  height: 100%;
-  border-radius: var(--radius-card);
-  overflow: hidden;
-  border: 1px solid var(--card-border);
-  box-shadow: var(--card-shadow);
-  background: #0a0a0c;
-  touch-action: none;
-}
-
 .focus-placeholder {
   position: absolute;
   inset: 0;
   width: 100%;
   height: 100%;
   object-fit: cover;
-  filter: blur(18px) saturate(1.1);
-  transform: scale(1.06);
-  opacity: 0.85;
+  filter: blur(34px) saturate(1.1);
+  transform: scale(1.12);
+  opacity: 0.55;
+  pointer-events: none;
 }
 
 .focus-media {
@@ -825,11 +818,32 @@ video {
 
 .focus-media img {
   opacity: 0;
-  transition: opacity 0.26s ease;
+  transition: opacity 0.24s ease;
 }
 
-.focus-card.is-loaded .focus-media img {
+.focus-zoom.is-loaded .focus-media img {
   opacity: 1;
+}
+
+/* Soft edges keep the chrome readable over a bright photo. */
+.focus-scrim {
+  position: absolute;
+  left: 0;
+  right: 0;
+  z-index: 2;
+  pointer-events: none;
+}
+
+.focus-scrim.is-top {
+  top: 0;
+  height: 132px;
+  background: linear-gradient(to bottom, rgba(6, 6, 8, 0.74), rgba(6, 6, 8, 0));
+}
+
+.focus-scrim.is-bottom {
+  bottom: 0;
+  height: 214px;
+  background: linear-gradient(to top, rgba(6, 6, 8, 0.88), rgba(6, 6, 8, 0));
 }
 
 .focus-chrome {
@@ -839,12 +853,24 @@ video {
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  padding: calc(12px + env(safe-area-inset-top)) 14px calc(14px + env(safe-area-inset-bottom));
+  padding: calc(12px + env(safe-area-inset-top)) 14px calc(16px + env(safe-area-inset-bottom));
   pointer-events: none;
 }
 
 .focus-chrome > * {
   pointer-events: auto;
+}
+
+.focus .icon-btn {
+  background: rgba(255, 255, 255, 0.13);
+  border-color: rgba(255, 255, 255, 0.18);
+  color: var(--focus-fg);
+}
+
+.focus .icon-btn:hover {
+  background: rgba(255, 255, 255, 0.22);
+  border-color: rgba(255, 255, 255, 0.28);
+  color: #fff;
 }
 
 .focus-top {
@@ -874,7 +900,7 @@ video {
   font-size: 10.5px;
   letter-spacing: 0.16em;
   text-transform: uppercase;
-  color: var(--muted);
+  color: var(--focus-dim);
   margin-bottom: 5px;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -885,7 +911,7 @@ video {
   font-family: var(--font-display);
   font-size: 21px;
   line-height: 1.25;
-  color: var(--text);
+  color: var(--focus-fg);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -896,13 +922,13 @@ video {
   margin-top: 7px;
   font-size: 11px;
   letter-spacing: 0.04em;
-  color: var(--faint);
+  color: var(--focus-faint);
 }
 
 .focus-counter {
   font-family: var(--font-display);
   font-size: 22px;
-  color: var(--text-dim);
+  color: var(--focus-dim);
   font-variant-numeric: tabular-nums;
   flex: 0 0 auto;
 }
@@ -910,9 +936,28 @@ video {
 .focus-counter small {
   font-family: var(--font-ui);
   font-size: 11px;
-  color: var(--faint);
+  color: var(--focus-faint);
   margin-left: 4px;
   letter-spacing: 0.08em;
+}
+
+@media (max-width: 640px) {
+  .focus-meta .title {
+    font-size: 18px;
+    max-width: 70vw;
+  }
+
+  .focus-bottom {
+    gap: 12px;
+  }
+
+  .focus-scrim.is-bottom {
+    height: 178px;
+  }
+
+  .focus-counter {
+    font-size: 18px;
+  }
 }
 
 /* ============ modal / sheet ============ */
@@ -1620,6 +1665,22 @@ video {
   height: 100%;
   background: var(--accent);
   transition: width 0.35s var(--ease-out);
+}
+
+/* No denominator yet (first scan): sweep a bar instead of lying with 0%. */
+.progress.is-indeterminate i {
+  width: 34%;
+  transition: none;
+  animation: progress-sweep 1.15s cubic-bezier(0.45, 0, 0.55, 1) infinite;
+}
+
+@keyframes progress-sweep {
+  0% {
+    transform: translateX(-110%);
+  }
+  100% {
+    transform: translateX(330%);
+  }
 }
 
 .state-row {

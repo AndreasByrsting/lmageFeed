@@ -36,13 +36,16 @@ func SupportedType(name string) string {
 
 // Status is the JSON payload served by /api/index-status.
 type Status struct {
-	State      string `json:"state"`
-	Total      int    `json:"total"`
-	Scanned    int    `json:"scanned"`
-	Added      int    `json:"added"`
-	Updated    int    `json:"updated"`
-	Removed    int    `json:"removed"`
-	Errors     int    `json:"errors"`
+	State   string `json:"state"`
+	Total   int    `json:"total"`
+	Scanned int    `json:"scanned"`
+	Added   int    `json:"added"`
+	Updated int    `json:"updated"`
+	Removed int    `json:"removed"`
+	Errors  int    `json:"errors"`
+	// ProgressAt is the unix second of the last progress write. The console uses
+	// it to tell "still working" from "nothing has moved in a minute".
+	ProgressAt int64  `json:"progressAt"`
 	StartedAt  int64  `json:"startedAt"`
 	FinishedAt int64  `json:"finishedAt"`
 	Message    string `json:"message,omitempty"`
@@ -141,8 +144,23 @@ func (ix *Indexer) Scan(ctx context.Context) {
 
 	start := time.Now()
 	log.Printf("[index] scanning %s", ix.root)
+
+	// The total is seeded from what the database already knows instead of from a
+	// preliminary walking pass. That pass used to read the whole tree twice and,
+	// while it ran, the console showed a frozen "0 / 0" — on a network mount that
+	// window lasts minutes, which looks exactly like a hung scan.
+	known := 0
+	if live, err := ix.st.CountLive(); err == nil {
+		known = live
+	}
+
 	ix.set(func(s *Status) {
-		*s = Status{State: "scanning", StartedAt: time.Now().Unix()}
+		*s = Status{
+			State:      "scanning",
+			StartedAt:  time.Now().Unix(),
+			ProgressAt: time.Now().Unix(),
+			Total:      known,
+		}
 	})
 
 	snapshot, err := ix.st.IndexSnapshot()
@@ -151,26 +169,10 @@ func (ix *Indexer) Scan(ctx context.Context) {
 		return
 	}
 
-	// Cheap first pass: count candidate files so the UI can show a total.
-	total := 0
-	_ = filepath.WalkDir(ix.root, func(p string, d fs.DirEntry, err error) error {
-		if err != nil {
-			return nil
-		}
-		if ctx.Err() != nil {
-			return ctx.Err()
-		}
-		if d.Type().IsRegular() && SupportedType(d.Name()) != "" {
-			total++
-		}
-		return nil
-	})
-	ix.set(func(s *Status) { s.Total = total })
-
 	var (
 		batch   []store.MediaRecord
 		missing []int64
-		seen    = make(map[string]bool, total+16)
+		seen    = make(map[string]bool, known+16)
 		added   int
 		updated int
 		scanned int
@@ -248,35 +250,48 @@ func (ix *Indexer) Scan(ctx context.Context) {
 				s.Added = added
 				s.Updated = updated
 				s.Removed = len(missing)
+				// Files that appeared since the last pass push the estimate up;
+				// it must never sit below what has already been walked.
+				if scanned > s.Total {
+					s.Total = scanned
+				}
+				s.ProgressAt = time.Now().Unix()
 			})
 		}
 		return nil
 	})
 	flush()
 
-	// Rows that vanished from disk get flagged, never hard-deleted.
-	for rel, e := range snapshot {
-		if !seen[rel] && !e.Deleted {
-			missing = append(missing, e.ID)
+	// A pass that walked nothing while the index still holds live rows is a media
+	// mount that is not ready, not an emptied library. Flagging every row would
+	// wipe the index and, through OnRemoved, every cached preview with it.
+	emptyRoot := scanned == 0 && len(snapshot) > 0
+
+	if !emptyRoot {
+		// Rows that vanished from disk get flagged, never hard-deleted.
+		for rel, e := range snapshot {
+			if !seen[rel] && !e.Deleted {
+				missing = append(missing, e.ID)
+			}
 		}
-	}
-	flagged := make([]int64, 0, len(missing))
-	for i := 0; i < len(missing); i += 500 {
-		end := i + 500
-		if end > len(missing) {
-			end = len(missing)
+		flagged := make([]int64, 0, len(missing))
+		for i := 0; i < len(missing); i += 500 {
+			end := i + 500
+			if end > len(missing) {
+				end = len(missing)
+			}
+			if err := ix.st.MarkDeleted(missing[i:end]); err != nil {
+				errs++
+				log.Printf("[index] mark deleted failed: %v", err)
+				continue
+			}
+			flagged = append(flagged, missing[i:end]...)
 		}
-		if err := ix.st.MarkDeleted(missing[i:end]); err != nil {
-			errs++
-			log.Printf("[index] mark deleted failed: %v", err)
-			continue
+		// One call for the whole pass: the callback walks the thumbnail directory,
+		// so calling it per 500-row chunk would re-scan it many times over.
+		if len(flagged) > 0 && ix.OnRemoved != nil {
+			ix.OnRemoved(flagged)
 		}
-		flagged = append(flagged, missing[i:end]...)
-	}
-	// One call for the whole pass: the callback walks the thumbnail directory,
-	// so calling it per 500-row chunk would re-scan it many times over.
-	if len(flagged) > 0 && ix.OnRemoved != nil {
-		ix.OnRemoved(flagged)
 	}
 
 	if walkErr != nil && ctx.Err() != nil {
@@ -284,20 +299,32 @@ func (ix *Indexer) Scan(ctx context.Context) {
 			s.State = "idle"
 			s.Message = "扫描被中断"
 			s.FinishedAt = time.Now().Unix()
+			s.ProgressAt = time.Now().Unix()
 		})
 		return
 	}
 
+	msg := ""
+	if emptyRoot {
+		msg = "媒体目录没有扫描到文件，已跳过删除；请检查挂载是否正常"
+		log.Printf("[index] media root yielded 0 files while %d rows are known — skipping deletion", len(snapshot))
+	}
+
 	ix.set(func(s *Status) {
 		s.State = "ready"
-		s.Total = total
+		if emptyRoot {
+			s.Total = known
+		} else {
+			s.Total = scanned
+		}
 		s.Scanned = scanned
 		s.Added = added
 		s.Updated = updated
 		s.Removed = len(missing)
 		s.Errors = errs
 		s.FinishedAt = time.Now().Unix()
-		s.Message = ""
+		s.ProgressAt = time.Now().Unix()
+		s.Message = msg
 	})
 	if ix.OnScanDone != nil {
 		ix.OnScanDone()
@@ -311,6 +338,7 @@ func (ix *Indexer) fail(err error) {
 		s.State = "error"
 		s.Message = err.Error()
 		s.FinishedAt = time.Now().Unix()
+		s.ProgressAt = time.Now().Unix()
 	})
 	log.Printf("[index] failed: %v", err)
 }

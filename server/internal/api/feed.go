@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"imagefeed/internal/indexer"
 	"imagefeed/internal/store"
 )
 
@@ -269,18 +270,34 @@ func (s *Server) handleIndexStatus(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, 200, map[string]any{
-		"state":     st.State,
-		"total":     st.Total,
-		"scanned":   st.Scanned,
-		"added":     st.Added,
-		"updated":   st.Updated,
-		"removed":   st.Removed,
-		"errors":    st.Errors,
-		"startedAt": st.StartedAt,
+		"state":      st.State,
+		"total":      st.Total,
+		"scanned":    st.Scanned,
+		"added":      st.Added,
+		"updated":    st.Updated,
+		"removed":    st.Removed,
+		"errors":     st.Errors,
+		"progressAt": st.ProgressAt,
+		"idle":       idleSeconds(st),
+		"startedAt":  st.StartedAt,
 		"finishedAt": st.FinishedAt,
-		"message":   st.Message,
-		"indexing":  st.State == "scanning",
-		"media":     stats.Media,
-		"preload":   s.cfg.PreloadCount,
+		"message":    st.Message,
+		"indexing":   st.State == "scanning",
+		"media":      stats.Media,
+		"preload":    s.cfg.PreloadCount,
 	})
+}
+
+// idleSeconds is how long the running scan has gone without a progress write.
+// The console shows it so a genuinely stuck pass is visible instead of looking
+// like a progress bar that simply refuses to move.
+func idleSeconds(st indexer.Status) int {
+	if st.State != "scanning" || st.ProgressAt <= 0 {
+		return 0
+	}
+	d := time.Now().Unix() - st.ProgressAt
+	if d < 0 {
+		return 0
+	}
+	return int(d)
 }

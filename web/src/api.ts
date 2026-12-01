@@ -47,6 +47,10 @@ export interface IndexStatus {
   updated: number
   removed: number
   errors: number
+  /** Unix second of the last progress write. */
+  progressAt: number
+  /** Seconds the running scan has gone without progress (0 when not scanning). */
+  idle: number
   startedAt: number
   finishedAt: number
   message?: string

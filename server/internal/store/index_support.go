@@ -42,6 +42,14 @@ func (s *Store) IndexSnapshot() (map[string]IndexEntry, error) {
 	return out, rows.Err()
 }
 
+// CountLive returns how many rows a visitor can currently see. The indexer uses
+// it as the initial total so progress has a denominator from the first tick.
+func (s *Store) CountLive() (int, error) {
+	var n int
+	err := s.Read.QueryRow(`SELECT COUNT(*) FROM media WHERE deleted = 0 AND indexed_at > 0`).Scan(&n)
+	return n, err
+}
+
 // UpsertBatch writes a batch of scanned records in one transaction so the
 // indexer stays the single writer and never blocks readers for long.
 func (s *Store) UpsertBatch(recs []MediaRecord) error {

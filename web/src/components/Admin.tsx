@@ -294,7 +294,23 @@ export function Admin({ onExit, onRulesChanged, notify }: Props) {
 
   const idx = status?.index
   const sched = status?.schedule
+  // A pass with no denominator yet (first scan, or a mount that answered with
+  // nothing) gets a running count plus an indeterminate bar instead of "0 / 0".
+  const scanning = idx?.state === 'scanning'
+  const known = !!idx && idx.total > idx.scanned
   const percent = idx && idx.total > 0 ? Math.min(100, Math.round((idx.scanned / idx.total) * 100)) : 0
+  const scanLine = !idx
+    ? '等待扫描'
+    : scanning
+      ? known
+        ? `已扫描 ${idx.scanned} / ${idx.total}`
+        : idx.scanned > 0
+          ? `正在清点 · 已处理 ${idx.scanned} 个`
+          : '正在清点媒体目录…'
+      : idx.state === 'ready'
+        ? `上次扫描完成 · ${new Date((idx.finishedAt || 0) * 1000).toLocaleString()}`
+        : idx.message || '等待扫描'
+  const stalled = scanning && (idx?.idle ?? 0) >= 45
 
   return (
     <div className="admin">
@@ -338,11 +354,8 @@ export function Admin({ onExit, onRulesChanged, notify }: Props) {
                 </span>
               </div>
               <div className="sub">
-                {idx?.state === 'scanning'
-                  ? `已扫描 ${idx.scanned} / ${idx.total}`
-                  : idx?.state === 'ready'
-                    ? `上次扫描完成 · ${new Date((idx.finishedAt || 0) * 1000).toLocaleString()}`
-                    : idx?.message || '等待扫描'}
+                {scanLine}
+                {stalled && <span className="index-idle"> · {idx?.idle}s 没有进展</span>}
               </div>
             </div>
             <button
@@ -355,13 +368,14 @@ export function Admin({ onExit, onRulesChanged, notify }: Props) {
             </button>
           </div>
 
-          {idx?.state === 'scanning' && (
+          {scanning && (
             <>
-              <div className="progress">
-                <i style={{ width: `${percent}%` }} />
+              <div className={`progress${known ? '' : ' is-indeterminate'}`}>
+                <i style={known ? { width: `${percent}%` } : undefined} />
               </div>
               <div style={{ fontSize: 11, color: 'var(--faint)' }}>
-                {percent}% · 新增 {idx.added} · 更新 {idx.updated} · 移除 {idx.removed}
+                {known ? `${percent}% · ` : ''}新增 {idx.added} · 更新 {idx.updated} · 移除{' '}
+                {idx.removed}
               </div>
             </>
           )}

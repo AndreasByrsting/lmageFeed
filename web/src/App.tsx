@@ -317,9 +317,18 @@ function Stream({ mode, onTheme }: StreamProps) {
   // Folder of the item on screen: the picker reveals it and marks it.
   const currentFolder = items[activeIndex]?.folder ?? null
   const progress = feed.items.length ? ((activeIndex + 1) / feed.items.length) * 100 : 0
-  const indexingText = indexStatus
-    ? `正在建立索引 ${indexStatus.scanned}${indexStatus.total ? ` / ${indexStatus.total}` : ''}`
-    : '正在建立索引'
+  // Wording has to survive both shapes of a pass: a first scan has no
+  // denominator until files turn up (so it reports a running count), while a
+  // re-scan knows the library size up front and can show a real ratio. Before
+  // this, the banner could sit on "0 / 0" for as long as the counting pass ran.
+  const indexingText = !indexStatus
+    ? '正在建立索引'
+    : indexStatus.total > indexStatus.scanned
+      ? `正在建立索引 ${indexStatus.scanned} / ${indexStatus.total}`
+      : indexStatus.scanned > 0
+        ? `正在建立索引 · 已处理 ${indexStatus.scanned} 个`
+        : '正在清点媒体目录…'
+  const stalled = !!indexStatus?.indexing && (indexStatus.idle ?? 0) >= 45
 
   return (
     <div className={`app${collapsed ? ' sidebar-collapsed' : ''}`}>
@@ -352,9 +361,10 @@ function Stream({ mode, onTheme }: StreamProps) {
         )}
 
         {indexStatus?.indexing && (
-          <div className="index-banner">
+          <div className={`index-banner${stalled ? ' is-stalled' : ''}`}>
             <Spinner size={13} />
             {indexingText}
+            {stalled && <span className="index-idle">· {indexStatus.idle}s 没有进展</span>}
           </div>
         )}
 

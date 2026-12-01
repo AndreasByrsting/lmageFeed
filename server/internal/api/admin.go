@@ -125,6 +125,8 @@ func (s *Server) handleAdminStatus(w http.ResponseWriter, r *http.Request) {
 			"updated":    st.Updated,
 			"removed":    st.Removed,
 			"errors":     st.Errors,
+			"progressAt": st.ProgressAt,
+			"idle":       idleSeconds(st),
 			"startedAt":  st.StartedAt,
 			"finishedAt": st.FinishedAt,
 			"message":    st.Message,
