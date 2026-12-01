@@ -98,6 +98,14 @@ export const ListSort = (p: P) => (
   </svg>
 )
 
+/** Fixed order: a ranked list next to a downward arrow. */
+export const SortOrder = (p: P) => (
+  <svg {...base(p)}>
+    <path d="M4 6h6M4 12h9M4 18h6" />
+    <path d="M19 6v12M16 15l3 3 3-3" />
+  </svg>
+)
+
 export const Refresh = (p: P) => (
   <svg {...base(p)}>
     <path d="M20 11a8 8 0 1 0-1.6 6" />

@@ -40,7 +40,7 @@ export function FocusView({ item, index, total, onClose }: Props) {
   const ar = item.w > 0 && item.h > 0 ? item.w / item.h : 0.75
   const isVideo = item.type === 'video'
   const style = { '--ar': ar } as CSSProperties
-  const src = mediaURL(item.id)
+  const src = mediaURL(item.id, item.mtime)
 
   useEffect(() => {
     setCoarse(window.matchMedia('(pointer: coarse)').matches)

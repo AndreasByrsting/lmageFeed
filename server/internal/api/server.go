@@ -48,6 +48,9 @@ func (s *Server) Router() http.Handler {
 	r := chi.NewRouter()
 	r.Use(middleware.Recoverer)
 	r.Use(middleware.RealIP)
+	// HEAD has to reach the GET handlers: the client probes /api/media/:id with
+	// HEAD to tell a vanished file (404) from a transient network error.
+	r.Use(middleware.GetHead)
 	r.Use(s.logRequests)
 
 	r.Route("/api", func(api chi.Router) {

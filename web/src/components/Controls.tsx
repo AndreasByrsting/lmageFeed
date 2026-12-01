@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import type { CSSProperties } from 'react'
 import { FAV_SCOPE, isFavScope } from '../api'
 import type { Folder } from '../api'
-import { ChevronDown, FolderIcon, Heart, ListSort, Lock, Refresh, Shuffle } from '../icons'
+import { ChevronDown, FolderIcon, Heart, Lock, Refresh, Shuffle, SortOrder } from '../icons'
 
 interface ControlProps {
   scopeLabel: string
@@ -40,15 +40,15 @@ export function Controls({
         <button
           className={`chip${order === 'name' ? ' is-active' : ''}`}
           onClick={() => onOrder('name')}
-          title="按文件名排序"
+          title="按文件名顺序排列"
         >
-          <ListSort size={14} />
-          按名
+          <SortOrder size={14} />
+          顺序
         </button>
         <button
           className={`chip${order === 'random' ? ' is-active' : ''}`}
           onClick={() => onOrder('random')}
-          title="会话内稳定的随机顺序"
+          title="全局随机，每次进入都不一样"
         >
           <Shuffle size={14} />
           随机

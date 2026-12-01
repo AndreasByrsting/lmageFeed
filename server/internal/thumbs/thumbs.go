@@ -11,6 +11,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
+	"strings"
 	"sync"
 
 	"golang.org/x/image/draw"
@@ -177,4 +179,80 @@ func (g *Generator) Warm(limit int) {
 			g.Lookup(id, mtime)
 		}
 	}
+}
+
+// Remove drops every cached preview belonging to the given media ids. Called as
+// soon as the indexer flags rows as deleted, so a vanished photo never leaves a
+// stale JPEG behind in the data volume.
+func (g *Generator) Remove(ids []int64) int {
+	if len(ids) == 0 {
+		return 0
+	}
+	want := make(map[string]bool, len(ids))
+	for _, id := range ids {
+		want[strconv.FormatInt(id, 10)] = true
+	}
+	removed := 0
+	entries, err := os.ReadDir(g.dir)
+	if err != nil {
+		return 0
+	}
+	for _, e := range entries {
+		if e.IsDir() {
+			continue
+		}
+		name := e.Name()
+		i := strings.IndexByte(name, '_')
+		if i <= 0 || !strings.HasSuffix(name, ".jpg") {
+			continue
+		}
+		if want[name[:i]] && os.Remove(filepath.Join(g.dir, name)) == nil {
+			removed++
+		}
+	}
+	if removed > 0 {
+		log.Printf("[thumb] removed %d cached preview(s) for %d deleted item(s)", removed, len(ids))
+	}
+	return removed
+}
+
+// Sweep deletes previews that no longer match a live media row: rows removed
+// while the generator was offline, and older mtime variants left after a file
+// was replaced in place.
+func (g *Generator) Sweep() int {
+	rows, err := g.st.Read.Query(`SELECT id, mtime FROM media WHERE deleted = 0 AND indexed_at > 0`)
+	if err != nil {
+		return 0
+	}
+	live := make(map[string]bool, 1024)
+	for rows.Next() {
+		var id, mtime int64
+		if rows.Scan(&id, &mtime) == nil {
+			live[fmt.Sprintf("%d_%d.jpg", id, mtime)] = true
+		}
+	}
+	rows.Close()
+	// A completely empty library almost always means the media mount is missing,
+	// not that the user deleted everything: keep the cache in that case.
+	if len(live) == 0 {
+		return 0
+	}
+
+	entries, err := os.ReadDir(g.dir)
+	if err != nil {
+		return 0
+	}
+	removed := 0
+	for _, e := range entries {
+		if e.IsDir() || !strings.HasSuffix(e.Name(), ".jpg") {
+			continue
+		}
+		if !live[e.Name()] && os.Remove(filepath.Join(g.dir, e.Name())) == nil {
+			removed++
+		}
+	}
+	if removed > 0 {
+		log.Printf("[thumb] swept %d orphaned preview(s)", removed)
+	}
+	return removed
 }

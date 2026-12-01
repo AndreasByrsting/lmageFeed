@@ -38,13 +38,18 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
+	th := thumbs.New(st, cfg.MediaRoot, cfg.DataDir)
+
 	ix := indexer.New(st, cfg.MediaRoot)
+	// A file that vanished from disk must take its cached preview with it, and
+	// every pass ends with a sweep for previews whose row is gone or outdated.
+	ix.OnRemoved = func(ids []int64) { th.Remove(ids) }
+	ix.OnScanDone = func() { th.Sweep() }
 	ix.Start(ctx)
 
 	sc := scheduler.New(st, ix)
 	sc.Start(ctx)
 
-	th := thumbs.New(st, cfg.MediaRoot, cfg.DataDir)
 	th.Start(ctx, 2)
 
 	srv := api.NewServer(cfg, st, ix, th, sc, web.Dist())

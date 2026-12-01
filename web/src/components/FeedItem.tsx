@@ -16,6 +16,8 @@ interface Props {
   favorite: boolean
   onOpen: (id: number) => void
   onFavorite: (item: MediaItem) => void
+  /** Fired when the original file is confirmed gone from the media root. */
+  onGone: (id: number) => void
 }
 
 function FeedItemBase({
@@ -28,10 +30,21 @@ function FeedItemBase({
   favorite,
   onOpen,
   onFavorite,
+  onGone,
 }: Props) {
   const [ready, setReady] = useState(false)
   const videoRef = useRef<HTMLVideoElement | null>(null)
   const ar = item.w > 0 && item.h > 0 ? item.w / item.h : 0.75
+
+  // A 404 from the media endpoint means the file left the library before the
+  // indexer noticed. Probe once so a flaky network never drops a valid photo.
+  const checkGone = () => {
+    fetch(mediaURL(item.id), { method: 'HEAD', credentials: 'same-origin', cache: 'no-store' })
+      .then((res) => {
+        if (res.status === 404) onGone(item.id)
+      })
+      .catch(() => undefined)
+  }
 
   useEffect(() => {
     const v = videoRef.current
@@ -52,7 +65,7 @@ function FeedItemBase({
   const style = { '--ar': ar } as CSSProperties
 
   return (
-    <section className="feed-item" data-index={index} style={style as any}>
+    <section className="feed-item" data-index={index} data-id={item.id} style={style as any}>
       <div className="feed-ambient">
         <RetryImage src={thumbURL(item.id, item.mtime)} alt="" aria-hidden="true" />
       </div>
@@ -68,24 +81,28 @@ function FeedItemBase({
           item.type === 'video' ? (
             <video
               ref={videoRef}
-              src={mediaURL(item.id)}
+              src={mediaURL(item.id, item.mtime)}
               poster={thumbURL(item.id, item.mtime)}
               muted
               loop
               playsInline
               preload="metadata"
               onLoadedData={() => setReady(true)}
+              onError={checkGone}
             />
           ) : (
             <>
               {!ready && <div className="media-skeleton" />}
               <img
-                src={mediaURL(item.id)}
+                src={mediaURL(item.id, item.mtime)}
                 alt={item.name}
                 draggable={false}
                 decoding="async"
                 onLoad={() => setReady(true)}
-                onError={() => setReady(true)}
+                onError={() => {
+                  setReady(true)
+                  checkGone()
+                }}
                 style={{ opacity: ready ? 1 : 0, transition: 'opacity .5s ease' }}
               />
             </>

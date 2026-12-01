@@ -17,6 +17,7 @@ interface Props {
   onActiveIndex: (i: number) => void
   onOpen: (id: number) => void
   onFavorite: (item: MediaItem) => void
+  onGone: (id: number) => void
   onLoadMore: () => void
 }
 
@@ -34,6 +35,7 @@ export function Feed({
   onActiveIndex,
   onOpen,
   onFavorite,
+  onGone,
   onLoadMore,
 }: Props) {
   const ref = useRef<HTMLDivElement | null>(null)
@@ -165,6 +167,7 @@ export function Feed({
           favorite={favorites[item.id] ?? item.fav}
           onOpen={onOpen}
           onFavorite={onFavorite}
+          onGone={onGone}
         />
       ))}
 

@@ -241,6 +241,11 @@ export const api = {
   },
 }
 
-export const mediaURL = (id: number) => `/api/media/${id}`
+/**
+ * Original file URL. The mtime rides along as a version so a replaced file is
+ * refetched instead of being served from a day-long HTTP cache.
+ */
+export const mediaURL = (id: number, mtime?: number) =>
+  mtime ? `/api/media/${id}?v=${mtime}` : `/api/media/${id}`
 export const thumbURL = (id: number, mtime: number) => `/api/thumb/${id}?v=${mtime}`
 export const cacheBust = (id: number) => `/api/media/${id}`

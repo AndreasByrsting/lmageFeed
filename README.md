@@ -6,9 +6,10 @@
 
 ## 功能
 
-- **异步索引**：启动后后台扫描 `/media`，扫描期间前台即可浏览已扫完的内容（`GET /api/feed` 只返回 `indexed_at IS NOT NULL AND deleted = 0`）。增量比对 `mtime + size`，磁盘上消失的记录标记 `deleted = 1`。
+- **异步索引**：启动后后台扫描 `/media`，扫描期间前台即可浏览已扫完的内容（`GET /api/feed` 只返回 `indexed_at IS NOT NULL AND deleted = 0`）。增量比对 `mtime + size`，磁盘上消失的记录标记 `deleted = 1`，并同步删除对应的缩略图缓存。
 - **三态浏览**：Feed（翻页）→ Focus（浮起玻璃卡片）→ Zoom（`scale > 1`）。双指缩放作用于**整张卡片**（边框、圆角、投影一起放大），Focus 态锁定翻页，退出时销毁覆盖层，手势上下文彻底隔离。
-- **排序与范围**：按文件名 / 会话内稳定随机；全局 / 当前文件夹（含子目录）。随机排序用整数 LCG 散列 `((id * 1103515245 + seed) & 0x7FFFFFFF)`，分页不重复；`indexed_at < session_start` 保证索引期间新增内容不插队。
+- **排序与范围**：默认**全局随机**，每次打开、每次刷新都是不同的开场；也可切到「顺序」（按文件名）。选择记在 localStorage，下次进入沿用。随机排序用整数 LCG 散列 `((id * 1103515245 + seed) & 0x7FFFFFFF)`，分页不重复；`indexed_at < session_start` 保证索引期间新增内容不插队。
+- **失效素材清理**：扫描后自动从影像流移除，缩略图一并清掉；即使索引还没更新，打开时若原图返回 404 也会立刻从列表里摘掉，不会停在空白卡片上。
 - **路径权限**：`path_rule` 树，支持可见性、路径密码、继承；命中密码路径时 `POST /api/unlock` 校验后写 SQLite session（HttpOnly Cookie）。
 - **全站访问密码**：后台可随时开启、修改、关闭。开启后访客打开站点先看到验证页，通过后写入会话；改密会立刻吊销所有已通过的会话，管理员会话不受影响，忘记密码仍可用 `ADMIN_PASSWORD` 登录后台重置。
 - **定时扫描**：后台用 cron 表达式配置自动重扫，默认每天 01:00 跑一次。策略存在数据库里，改完立即生效、无需重启容器；填错表达式会就地报错且不覆盖原有配置。
@@ -118,6 +119,14 @@ web/                    React + Vite + TypeScript 前端
 
 时间按容器时区计算，部署时可用 `-e TZ=Asia/Shanghai` 固定时区。
 
+## 失效素材
+
+文件从媒体目录消失后有三层处理，任何一层单独生效都不会留下坏图：
+
+1. **扫描**把对应的行标记 `deleted = 1`，同时删除 `{id}_{mtime}.jpg` 缩略图；每轮扫描结束还会清扫不再对应任何存活行的缩略图（例如文件被原地替换后留下的旧 mtime 版本）。媒体目录整体为空时跳过清扫，避免挂载出错把缓存清空。
+2. **前台**轮询 `/api/index-status` 的 `finishedAt`，一有新扫描完成就自动重新拉取列表 —— 不依赖能否刚好观察到 `scanning` 状态（小图库扫描只要十几毫秒，按状态跳变判断会漏掉）。已删除的素材直接消失，不需要手动刷新。
+3. **兜底**：某张图加载时 `/api/media/:id` 返回 404，前端用一次 HEAD 探测确认文件确实不在，再把它从当前列表移除，不会停在空白卡片上。网络抖动不会被误判（HEAD 失败不删）。
+
 ## API
 
 | 方法 | 路径 | 说明 |
@@ -125,7 +134,7 @@ web/                    React + Vite + TypeScript 前端
 | GET | `/api/feed?scope=&folder=&order=&seed=&cursor=&limit=&session_start=` | 浏览列表（权限过滤 + 范围 + 排序）；`scope=fav` 只看收藏 |
 | GET | `/api/folders` | 可访问的文件夹树（含封面、锁定标记） |
 | GET | `/api/index-status` | 索引进度（state / total / scanned / media / preload） |
-| GET | `/api/media/:id` | 原图 / 视频，支持 Range |
+| GET | `/api/media/:id` | 原图 / 视频，支持 Range 与 HEAD（HEAD 用于探测文件是否还在） |
 | GET | `/api/thumb/:id` | 缩略图（未就绪返回 404 并排队生成） |
 | GET | `/api/me` | 当前会话（admin / 已解锁路径） |
 | GET / POST | `/api/gate` | 全站访问密码状态 / 验证 |

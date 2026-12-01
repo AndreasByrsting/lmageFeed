@@ -58,6 +58,12 @@ type Indexer struct {
 	batch  int
 
 	trigger chan struct{}
+
+	// OnRemoved runs right after rows are flagged deleted so caches (thumbnails)
+	// can be dropped with them. Optional.
+	OnRemoved func(ids []int64)
+	// OnScanDone runs at the end of a completed pass for housekeeping. Optional.
+	OnScanDone func()
 }
 
 func New(st *store.Store, root string) *Indexer {
@@ -262,6 +268,10 @@ func (ix *Indexer) Scan(ctx context.Context) {
 		if err := ix.st.MarkDeleted(missing[i:end]); err != nil {
 			errs++
 			log.Printf("[index] mark deleted failed: %v", err)
+			continue
+		}
+		if ix.OnRemoved != nil {
+			ix.OnRemoved(missing[i:end])
 		}
 	}
 
@@ -285,6 +295,9 @@ func (ix *Indexer) Scan(ctx context.Context) {
 		s.FinishedAt = time.Now().Unix()
 		s.Message = ""
 	})
+	if ix.OnScanDone != nil {
+		ix.OnScanDone()
+	}
 	log.Printf("[index] done in %s: %d scanned, %d added, %d updated, %d removed, %d errors",
 		time.Since(start).Round(time.Millisecond), scanned, added, updated, len(missing), errs)
 }

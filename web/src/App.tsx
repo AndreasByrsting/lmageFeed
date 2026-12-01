@@ -13,10 +13,18 @@ import { FocusView } from './components/FocusView'
 import { GateScreen } from './components/Gate'
 import { Sidebar } from './components/Sidebar'
 import { TopBar } from './components/TopBar'
-import { Github, Panel, Spinner } from './icons'
+import { Panel, Spinner } from './icons'
 
 const randomSeed = () => Math.floor(Math.random() * 2_000_000_000)
 const DEFAULT_PRELOAD = 3
+const ORDER_KEY = 'imagefeed.order'
+
+type SortOrder = 'name' | 'random'
+
+/** Random unless the visitor explicitly picked the fixed order before. */
+function readOrder(): SortOrder {
+  return localStorage.getItem(ORDER_KEY) === 'name' ? 'name' : 'random'
+}
 
 type GateState = 'checking' | 'locked' | 'open'
 
@@ -75,7 +83,9 @@ interface StreamProps {
 function Stream({ mode, onTheme }: StreamProps) {
   const [collapsed, setCollapsed] = useState(false)
   const [scope, setScope] = useState('')
-  const [order, setOrder] = useState<'name' | 'random'>('name')
+  // Random first: opening the site on the same photo every time is dull, and a
+  // fresh seed per page load makes the entry point different on every visit.
+  const [order, setOrder] = useState<SortOrder>(readOrder)
   const [seed, setSeed] = useState(randomSeed)
   const sessionStart = useRef(Math.floor(Date.now() / 1000) + 2)
   const [version, setVersion] = useState(0)
@@ -147,16 +157,28 @@ function Stream({ mode, onTheme }: StreamProps) {
     }
   }, [])
 
-  const prevState = useRef('')
+  // A scan almost always finishes between two polls, so watching for the
+  // scanning→ready edge misses it. Comparing `finishedAt` catches every pass,
+  // which is what makes deleted photos disappear from the stream on their own.
+  const lastScanAt = useRef(0)
+  const sawScanning = useRef(false)
   useEffect(() => {
-    const state = indexStatus?.state ?? ''
-    if (prevState.current === 'scanning' && state && state !== 'scanning') {
-      sessionStart.current = Math.floor(Date.now() / 1000) + 1
-      setSeed(randomSeed())
-      setVersion((v) => v + 1)
+    const s = indexStatus
+    if (!s) return
+    if (s.state === 'scanning') {
+      sawScanning.current = true
+      return
     }
-    prevState.current = state
-  }, [indexStatus?.state])
+    if (s.finishedAt <= 0 || s.finishedAt === lastScanAt.current) return
+    // The first payload of a fresh page load is history, not a new scan.
+    const first = lastScanAt.current === 0 && !sawScanning.current
+    lastScanAt.current = s.finishedAt
+    sawScanning.current = false
+    if (first) return
+    // Keep the current shuffle: a background rescan must not re-deal the deck.
+    sessionStart.current = Math.floor(Date.now() / 1000) + 1
+    setVersion((v) => v + 1)
+  }, [indexStatus?.finishedAt, indexStatus?.state])
 
   const items = isFavScope(scope)
     ? feed.items.filter((i) => favorites[i.id] ?? i.fav)
@@ -169,6 +191,12 @@ function Stream({ mode, onTheme }: StreamProps) {
     if (focusId != null && focusIndex < 0) setFocusId(null)
   }, [focusId, focusIndex])
 
+  // Items can shrink under the cursor when files vanish; keep the page in range.
+  useEffect(() => {
+    setActiveIndex((i) => Math.min(i, Math.max(0, items.length - 1)))
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [items.length])
+
   // Decode the neighbours' originals in the background: opening a card then
   // presents a ready bitmap instead of waiting on a multi-megabyte fetch.
   useEffect(() => {
@@ -178,7 +206,7 @@ function Stream({ mode, onTheme }: StreamProps) {
       if (it.type !== 'image') continue
       const img = new Image()
       img.decoding = 'async'
-      img.src = mediaURL(it.id)
+      img.src = mediaURL(it.id, it.mtime)
       warm.push(img)
     }
     return () => {
@@ -222,8 +250,9 @@ function Stream({ mode, onTheme }: StreamProps) {
     applyScope(path)
   }
 
-  const changeOrder = (next: 'name' | 'random') => {
+  const changeOrder = (next: SortOrder) => {
     if (next === order) return
+    localStorage.setItem(ORDER_KEY, next)
     setFocusId(null)
     setOrder(next)
     setSeed(randomSeed())
@@ -349,6 +378,18 @@ function Stream({ mode, onTheme }: StreamProps) {
           onActiveIndex={setActiveIndex}
           onOpen={(id) => setFocusId(id)}
           onFavorite={(item) => void toggleFavorite(item)}
+          onGone={(id) => {
+            // The file is gone from disk but the row is still live: drop it from
+            // the stream right away and let the next scan settle the index.
+            feed.setItems((prev) => prev.filter((i) => i.id !== id))
+            setFavorites((f) => {
+              if (!(id in f)) return f
+              const next = { ...f }
+              delete next[id]
+              return next
+            })
+            notify('有素材已不存在，已从影像流移除')
+          }}
           onLoadMore={feed.loadMore}
         />
 
@@ -426,8 +467,7 @@ function Stream({ mode, onTheme }: StreamProps) {
                 target="_blank"
                 rel="noreferrer noopener"
               >
-                <Github size={15} />
-                <span>github.com/AndreasByrsting/lmageFeed</span>
+                在 GitHub 点个 star
               </a>
             }
             onSubmit={handleAdminLogin}
